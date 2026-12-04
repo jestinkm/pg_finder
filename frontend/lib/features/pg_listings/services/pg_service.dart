@@ -182,15 +182,23 @@ class PgService {
         await _apiClient.post<Map<String, dynamic>>(
       ApiEndpoints.uploadPgImages,
       data: formData,
-      options: Options(contentType: 'multipart/form-data'),
+      options: Options(
+        contentType: 'multipart/form-data',
+        sendTimeout: const Duration(seconds: 60),
+        receiveTimeout: const Duration(seconds: 60),
+      ),
     );
 
     final Map<String, dynamic>? body = response.data;
     final dynamic data = body?['data'];
-    if (data is Map<String, dynamic> && data['paths'] is List) {
-      return (data['paths'] as List<dynamic>)
-          .map((dynamic item) => item.toString())
-          .toList();
+    if (data is Map<String, dynamic>) {
+      final dynamic rawUrls = data['paths'] ?? data['urls'];
+      if (rawUrls is List) {
+        return rawUrls
+            .map((dynamic item) => item.toString().trim())
+            .where((String url) => url.isNotEmpty)
+            .toList();
+      }
     }
 
     throw const ApiException(message: 'Failed to process uploaded image URLs');

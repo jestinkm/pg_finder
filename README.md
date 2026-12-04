@@ -99,10 +99,10 @@ PG Finder is a full-stack mobile application for discovering, comparing, and man
    cd frontend
    flutter pub get
    ```
-2. Default development API base URL is `http://10.0.2.2:5000` (configured in `lib/core/config/app_config.dart`).
-3. Override the API URL for physical devices or production servers using `--dart-define`:
+2. Default API base URL is `https://pg-finder-api-prod.onrender.com/api` (configured in `lib/core/config/app_config.dart`).
+3. Override the API URL for local development or custom environments using `--dart-define`:
    ```bash
-   flutter run --dart-define=API_BASE_URL=https://your-api-domain.com
+   flutter run --dart-define=API_BASE_URL=http://10.0.2.2:5000/api
    ```
 
 ## Android Release Build Instructions
@@ -112,9 +112,9 @@ PG Finder is a full-stack mobile application for discovering, comparing, and man
 3. Build the signed release APK (v`1.0.0`, build `1`):
    ```bash
    cd frontend
-   flutter build apk --release --dart-define=API_BASE_URL=https://your-api-domain.com
+   flutter build apk --release
    ```
-   Or omit `--dart-define` to use the default `http://10.0.2.2:5000` base URL.
+   Or pass `--dart-define=API_BASE_URL=...` to target another backend environment.
 
 ## Release APK Output Location
 

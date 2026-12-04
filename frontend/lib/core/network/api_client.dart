@@ -50,6 +50,7 @@ class ApiClient {
           final int? statusCode = error.response?.statusCode;
           final String path = error.requestOptions.path;
           final bool isPublicAuthEndpoint = path == ApiEndpoints.login ||
+              path == ApiEndpoints.googleAuth ||
               path == ApiEndpoints.registerUser ||
               path == ApiEndpoints.registerOwner;
 

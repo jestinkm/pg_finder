@@ -121,8 +121,10 @@ class PgModel extends Equatable {
   final DateTime? createdAt;
   final double? distanceKm;
 
-  List<String> get resolvedPhotos =>
-      photos.map(AppConfig.resolveMediaUrl).toList();
+  List<String> get resolvedPhotos => photos
+      .map(AppConfig.resolveMediaUrl)
+      .where((String url) => url.isNotEmpty)
+      .toList();
 
   String get genderLabel {
     switch (genderType) {

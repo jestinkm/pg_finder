@@ -65,8 +65,19 @@ ResponseBody _jsonResponse(Map<String, dynamic> body, int statusCode) {
 }
 
 void main() {
-  test('AppConfig.normalizedApiBaseUrl appends /api when omitted', () {
-    expect(AppConfig.normalizedApiBaseUrl, 'http://10.0.2.2:5000/api');
+  test('AppConfig uses production base URL and normalizes /api suffix', () {
+    expect(
+      AppConfig.normalizedApiBaseUrl,
+      'https://pg-finder-api-prod.onrender.com/api',
+    );
+    expect(
+      AppConfig.normalizeApiUrl('https://pg-finder-api-prod.onrender.com'),
+      'https://pg-finder-api-prod.onrender.com/api',
+    );
+    expect(
+      AppConfig.normalizeApiUrl('https://pg-finder-api-prod.onrender.com/api/'),
+      'https://pg-finder-api-prod.onrender.com/api',
+    );
   });
 
   test('AuthService attaches Bearer JWT and handles expired 401 token', () async {
