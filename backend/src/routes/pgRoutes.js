@@ -8,6 +8,8 @@ const {
   pgIdValidation,
   createPgValidation,
   updatePgValidation,
+  deleteUploadedImageValidation,
+  deletePgImageValidation,
   listPgQueryValidation,
   nearbyPgQueryValidation,
 } = require('../validators/pgValidators');
@@ -34,6 +36,15 @@ router.post(
   requireOwner,
   uploadPgPhotos,
   pgController.uploadPgImages
+);
+
+router.delete(
+  '/images',
+  authenticate,
+  requireOwner,
+  deleteUploadedImageValidation,
+  validateRequest,
+  pgController.deleteUploadedImage
 );
 
 router.get(
@@ -66,6 +77,15 @@ router.put(
   updatePgValidation,
   validateRequest,
   pgController.updatePg
+);
+
+router.delete(
+  '/:id/images',
+  authenticate,
+  requireOwner,
+  deletePgImageValidation,
+  validateRequest,
+  pgController.deletePgImage
 );
 
 router.delete(

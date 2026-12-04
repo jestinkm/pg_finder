@@ -76,24 +76,55 @@ const getMyListings = async (req, res) => {
 
 /**
  * POST /api/pgs/upload-images
- * Handles multipart PG image uploads and returns persistent /uploads paths.
+ * Uploads PG property images directly to Cloudinary and returns secure URLs
+ * plus public_id metadata while preserving existing `paths`/`urls` keys.
  */
-const uploadPgImages = (req, res) => {
+const uploadPgImages = async (req, res) => {
   const files = Array.isArray(req.files) ? req.files : [];
   if (files.length === 0) {
     throw new ApiError(400, 'Please select at least one image to upload');
   }
 
-  const paths = files.map((file) => `/uploads/pgs/${file.filename}`);
-  const urls = paths.map((p) => `${req.protocol}://${req.get('host')}${p}`);
+  const result = await pgService.uploadPgImages(req.user._id, files);
 
   return ApiResponse.ok(res, {
     statusCode: 201,
     message: 'Images uploaded successfully',
-    data: {
-      paths,
-      urls,
-    },
+    data: result,
+  });
+};
+
+/**
+ * DELETE /api/pgs/images
+ * Deletes an uploaded PG image owned by the authenticated PG Owner from Cloudinary.
+ */
+const deleteUploadedImage = async (req, res) => {
+  const result = await pgService.deleteUploadedImage(req.user._id, {
+    publicId: req.body.publicId || req.body.public_id,
+    url: req.body.url,
+  });
+
+  return ApiResponse.ok(res, {
+    statusCode: 200,
+    message: 'Image deleted successfully',
+    data: result,
+  });
+};
+
+/**
+ * DELETE /api/pgs/:id/images
+ * Removes a single image from a PG listing and deletes it from Cloudinary.
+ */
+const deletePgImage = async (req, res) => {
+  const pg = await pgService.deletePgImage(req.params.id, req.user._id, {
+    publicId: req.body.publicId || req.body.public_id,
+    url: req.body.url,
+  });
+
+  return ApiResponse.ok(res, {
+    statusCode: 200,
+    message: 'PG image removed successfully',
+    data: { pg },
   });
 };
 
@@ -145,6 +176,8 @@ module.exports = {
   getNearbyPgs,
   getMyListings,
   uploadPgImages,
+  deleteUploadedImage,
+  deletePgImage,
   getPgById,
   updatePg,
   deletePg,

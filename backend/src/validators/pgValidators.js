@@ -5,8 +5,51 @@ const ROOM_TYPES = ['AC', 'Non-AC'];
 const FOOD_OPTIONS = ['with_food', 'without_food'];
 const PHONE_REGEX = /^\+?[0-9]{10,15}$/;
 
+const imagesArrayValidation = body('images')
+  .optional()
+  .isArray()
+  .withMessage('Images must be an array of Cloudinary image metadata')
+  .custom((values) => {
+    const valid = values.every(
+      (item) =>
+        item &&
+        typeof item === 'object' &&
+        typeof (item.secure_url || item.url) === 'string' &&
+        /^https?:\/\/.+/i.test((item.secure_url || item.url).trim()) &&
+        typeof item.public_id === 'string' &&
+        item.public_id.trim().length > 0
+    );
+    if (!valid) {
+      throw new Error(
+        'Each image entry must contain valid secure_url and public_id'
+      );
+    }
+    return true;
+  });
+
 const pgIdValidation = [
   param('id').isMongoId().withMessage('Invalid PG listing ID'),
+];
+
+const deleteUploadedImageValidation = [
+  body('publicId').optional().isString().trim(),
+  body('public_id').optional().isString().trim(),
+  body('url').optional().isString().trim(),
+  body().custom((value) => {
+    const hasIdentifier =
+      (typeof value?.publicId === 'string' && value.publicId.trim()) ||
+      (typeof value?.public_id === 'string' && value.public_id.trim()) ||
+      (typeof value?.url === 'string' && value.url.trim());
+    if (!hasIdentifier) {
+      throw new Error('Provide publicId, public_id, or url of the image to delete');
+    }
+    return true;
+  }),
+];
+
+const deletePgImageValidation = [
+  ...pgIdValidation,
+  ...deleteUploadedImageValidation,
 ];
 
 const createPgValidation = [
@@ -118,6 +161,7 @@ const createPgValidation = [
       }
       return true;
     }),
+  imagesArrayValidation,
   body('isActive')
     .optional()
     .isBoolean()
@@ -220,6 +264,7 @@ const updatePgValidation = [
       }
       return true;
     }),
+  imagesArrayValidation,
   body('isActive')
     .optional()
     .isBoolean()
@@ -331,6 +376,8 @@ module.exports = {
   pgIdValidation,
   createPgValidation,
   updatePgValidation,
+  deleteUploadedImageValidation,
+  deletePgImageValidation,
   listPgQueryValidation,
   nearbyPgQueryValidation,
 };

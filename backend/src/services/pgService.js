@@ -1,7 +1,9 @@
 const PG = require('../models/PG');
 const Favourite = require('../models/Favourite');
+const UploadedImage = require('../models/UploadedImage');
 const ApiError = require('../utils/ApiError');
 const notificationService = require('./notificationService');
+const cloudinaryService = require('./cloudinaryService');
 
 const OWNER_PUBLIC_FIELDS = 'name phone email';
 
@@ -27,6 +29,15 @@ const pickPgPayload = (payload) => {
   }
   if (Array.isArray(payload.photos)) {
     data.photos = payload.photos.map((p) => String(p).trim()).filter(Boolean);
+  }
+  if (Array.isArray(payload.images)) {
+    data.images = payload.images
+      .filter((img) => img && typeof img === 'object')
+      .map((img) => ({
+        secure_url: String(img.secure_url || img.url || '').trim(),
+        public_id: String(img.public_id || '').trim(),
+      }))
+      .filter((img) => img.secure_url && img.public_id);
   }
 
   if (payload.location && typeof payload.location === 'object') {
@@ -59,15 +70,131 @@ const pickPgPayload = (payload) => {
 };
 
 /**
+ * Uploads PG property photos directly to Cloudinary and persists image metadata.
+ * Rolls back Cloudinary uploads automatically if metadata persistence fails.
+ */
+const uploadPgImages = async (ownerId, files) => {
+  const uploaded = await cloudinaryService.uploadMultipleBuffers(files, {
+    folder: 'pgfinder/pgs',
+  });
+
+  try {
+    await UploadedImage.insertMany(
+      uploaded.map((item) => ({
+        owner: ownerId,
+        secure_url: item.secure_url,
+        public_id: item.public_id,
+      })),
+      { ordered: true }
+    );
+  } catch (error) {
+    await cloudinaryService.deleteImages(
+      uploaded.map((item) => item.public_id)
+    );
+    throw error;
+  }
+
+  const urls = uploaded.map((item) => item.secure_url);
+  return {
+    paths: urls,
+    urls,
+    images: uploaded,
+  };
+};
+
+const resolvePgMedia = async ({
+  ownerId,
+  photosInput,
+  explicitImages,
+  existingImages = [],
+}) => {
+  const hasExplicitImages = Array.isArray(explicitImages);
+  const hasPhotos = Array.isArray(photosInput);
+
+  if (!hasPhotos && !hasExplicitImages) {
+    return null;
+  }
+
+  const explicitByUrl = new Map();
+  if (hasExplicitImages) {
+    for (const img of explicitImages) {
+      explicitByUrl.set(img.secure_url, img.public_id);
+    }
+  }
+
+  const existingByUrl = new Map();
+  for (const img of existingImages) {
+    if (img?.secure_url && img?.public_id) {
+      existingByUrl.set(img.secure_url, img.public_id);
+    }
+  }
+
+  const photos = hasPhotos
+    ? Array.from(new Set(photosInput))
+    : explicitImages.map((img) => img.secure_url);
+
+  const unresolvedUrls = photos.filter(
+    (url) => !explicitByUrl.has(url) && !existingByUrl.has(url)
+  );
+
+  const trackedByUrl = new Map();
+  if (unresolvedUrls.length > 0) {
+    const tracked = await UploadedImage.find({
+      owner: ownerId,
+      secure_url: { $in: unresolvedUrls },
+    })
+      .select('secure_url public_id')
+      .lean();
+    for (const item of tracked) {
+      trackedByUrl.set(item.secure_url, item.public_id);
+    }
+  }
+
+  const images = [];
+  for (const url of photos) {
+    const publicId =
+      explicitByUrl.get(url) ||
+      existingByUrl.get(url) ||
+      trackedByUrl.get(url) ||
+      cloudinaryService.extractPublicIdFromUrl(url);
+
+    if (publicId) {
+      images.push({ secure_url: url, public_id: publicId });
+    }
+  }
+
+  return { photos, images };
+};
+
+const linkImagesToPg = async (ownerId, pgId, images = []) => {
+  const publicIds = images.map((img) => img.public_id).filter(Boolean);
+  if (publicIds.length === 0) return;
+
+  await UploadedImage.updateMany(
+    { owner: ownerId, public_id: { $in: publicIds } },
+    { $set: { pg: pgId } }
+  );
+};
+
+/**
  * Creates a new PG listing owned by the authenticated owner.
  */
 const createPg = async (ownerId, payload) => {
+  const baseData = pickPgPayload(payload);
+  const resolvedMedia = await resolvePgMedia({
+    ownerId,
+    photosInput: baseData.photos,
+    explicitImages: baseData.images,
+  });
+
   const pgData = {
-    ...pickPgPayload(payload),
+    ...baseData,
+    ...(resolvedMedia ? resolvedMedia : {}),
     owner: ownerId,
   };
 
   const created = await PG.create(pgData);
+  await linkImagesToPg(ownerId, created._id, created.images);
   await created.populate('owner', OWNER_PUBLIC_FIELDS);
 
   // Send New PG notification ONLY on creation (never on update/edit)
@@ -394,6 +521,20 @@ const updatePg = async (pgId, ownerId, payload) => {
   }
 
   const updates = pickPgPayload(payload);
+  const previousImages = Array.isArray(pg.images) ? [...pg.images] : [];
+  const previousPhotos = Array.isArray(pg.photos) ? [...pg.photos] : [];
+
+  const resolvedMedia = await resolvePgMedia({
+    ownerId,
+    photosInput: updates.photos,
+    explicitImages: updates.images,
+    existingImages: previousImages,
+  });
+
+  if (resolvedMedia) {
+    updates.photos = resolvedMedia.photos;
+    updates.images = resolvedMedia.images;
+  }
 
   if (updates.rent) {
     const nextMin =
@@ -426,13 +567,185 @@ const updatePg = async (pgId, ownerId, payload) => {
 
   Object.assign(pg, updates);
   await pg.save();
+
+  if (resolvedMedia) {
+    await linkImagesToPg(ownerId, pg._id, resolvedMedia.images);
+
+    const nextUrlSet = new Set(resolvedMedia.photos);
+    const nextPublicIdSet = new Set(
+      resolvedMedia.images.map((img) => img.public_id)
+    );
+
+    const removedPublicIds = new Set();
+    for (const img of previousImages) {
+      if (
+        img?.public_id &&
+        !nextPublicIdSet.has(img.public_id) &&
+        !nextUrlSet.has(img.secure_url)
+      ) {
+        removedPublicIds.add(img.public_id);
+      }
+    }
+    for (const url of previousPhotos) {
+      if (!nextUrlSet.has(url)) {
+        const extracted = cloudinaryService.extractPublicIdFromUrl(url);
+        if (extracted && !nextPublicIdSet.has(extracted)) {
+          removedPublicIds.add(extracted);
+        }
+      }
+    }
+
+    if (removedPublicIds.size > 0) {
+      const removedList = Array.from(removedPublicIds);
+      await cloudinaryService.deleteImages(removedList);
+      await UploadedImage.deleteMany({
+        owner: ownerId,
+        public_id: { $in: removedList },
+      });
+    }
+  }
+
   await pg.populate('owner', OWNER_PUBLIC_FIELDS);
 
   return pg;
 };
 
 /**
- * Deletes an existing PG listing after verifying ownership.
+ * Deletes a single image from a PG listing and removes it from Cloudinary.
+ */
+const deletePgImage = async (pgId, ownerId, { publicId, url }) => {
+  const pg = await PG.findById(pgId);
+  if (!pg) {
+    throw new ApiError(404, 'PG listing not found');
+  }
+
+  if (pg.owner.toString() !== ownerId.toString()) {
+    throw new ApiError(
+      403,
+      'You do not have permission to modify images on this PG listing'
+    );
+  }
+
+  const targetPublicId =
+    (typeof publicId === 'string' && publicId.trim()) ||
+    cloudinaryService.extractPublicIdFromUrl(url);
+  const targetUrl = typeof url === 'string' ? url.trim() : '';
+
+  const matchingEntries = (pg.images || []).filter(
+    (img) =>
+      (targetPublicId && img.public_id === targetPublicId) ||
+      (targetUrl && img.secure_url === targetUrl)
+  );
+
+  const idsToDelete = new Set(
+    matchingEntries.map((img) => img.public_id).filter(Boolean)
+  );
+  if (targetPublicId) {
+    idsToDelete.add(targetPublicId);
+  }
+
+  const urlsToRemove = new Set(
+    matchingEntries.map((img) => img.secure_url).filter(Boolean)
+  );
+  if (targetUrl) {
+    urlsToRemove.add(targetUrl);
+  }
+
+  const hasMatchingPhoto =
+    matchingEntries.length > 0 ||
+    (targetUrl && (pg.photos || []).includes(targetUrl));
+
+  if (!hasMatchingPhoto) {
+    throw new ApiError(404, 'Image not found on this PG listing');
+  }
+
+  const publicIdList = Array.from(idsToDelete);
+  await cloudinaryService.deleteImages(publicIdList);
+
+  pg.images = (pg.images || []).filter(
+    (img) =>
+      !idsToDelete.has(img.public_id) && !urlsToRemove.has(img.secure_url)
+  );
+  pg.photos = (pg.photos || []).filter((photoUrl) => !urlsToRemove.has(photoUrl));
+
+  await pg.save();
+  if (publicIdList.length > 0) {
+    await UploadedImage.deleteMany({
+      owner: ownerId,
+      public_id: { $in: publicIdList },
+    });
+  }
+  await pg.populate('owner', OWNER_PUBLIC_FIELDS);
+
+  return pg;
+};
+
+/**
+ * Deletes an owner-uploaded Cloudinary image by public_id or secure_url.
+ */
+const deleteUploadedImage = async (ownerId, { publicId, url }) => {
+  const targetPublicId =
+    (typeof publicId === 'string' && publicId.trim()) ||
+    cloudinaryService.extractPublicIdFromUrl(url);
+  const targetUrl = typeof url === 'string' ? url.trim() : '';
+
+  const query = {
+    owner: ownerId,
+    $or: [
+      ...(targetPublicId ? [{ public_id: targetPublicId }] : []),
+      ...(targetUrl ? [{ secure_url: targetUrl }] : []),
+    ],
+  };
+
+  if (query.$or.length === 0) {
+    throw new ApiError(400, 'Image public_id or URL is required');
+  }
+
+  const record = await UploadedImage.findOne(query);
+  const resolvedId = record?.public_id || targetPublicId;
+  const resolvedUrl = record?.secure_url || targetUrl;
+
+  if (!record) {
+    // Allow direct owner deletion only if attached to one of this owner's PG listings
+    const ownedPg = await PG.findOne({
+      owner: ownerId,
+      $or: [
+        ...(resolvedId ? [{ 'images.public_id': resolvedId }] : []),
+        ...(resolvedUrl ? [{ photos: resolvedUrl }] : []),
+      ],
+    });
+    if (!ownedPg) {
+      throw new ApiError(404, 'Image not found for this owner account');
+    }
+    return deletePgImage(ownedPg._id, ownerId, {
+      publicId: resolvedId,
+      url: resolvedUrl,
+    });
+  }
+
+  if (resolvedId) {
+    await cloudinaryService.deleteImage(resolvedId);
+  }
+  await record.deleteOne();
+
+  if (record.pg) {
+    await PG.updateOne(
+      { _id: record.pg, owner: ownerId },
+      {
+        $pull: {
+          images: { public_id: resolvedId },
+          photos: resolvedUrl,
+        },
+      }
+    );
+  }
+
+  return { public_id: resolvedId, secure_url: resolvedUrl };
+};
+
+/**
+ * Deletes an existing PG listing after verifying ownership and removes its
+ * Cloudinary images cleanly.
  */
 const deletePg = async (pgId, ownerId) => {
   const pg = await PG.findById(pgId);
@@ -444,12 +757,46 @@ const deletePg = async (pgId, ownerId) => {
     throw new ApiError(403, 'You do not have permission to delete this PG listing');
   }
 
+  const trackedImages = await UploadedImage.find({
+    pg: pg._id,
+    owner: ownerId,
+  })
+    .select('public_id')
+    .lean();
+
+  const publicIds = new Set([
+    ...(pg.images || []).map((img) => img.public_id).filter(Boolean),
+    ...trackedImages.map((img) => img.public_id).filter(Boolean),
+  ]);
+
+  for (const photoUrl of pg.photos || []) {
+    const extracted = cloudinaryService.extractPublicIdFromUrl(photoUrl);
+    if (extracted) {
+      publicIds.add(extracted);
+    }
+  }
+
+  if (publicIds.size > 0) {
+    await cloudinaryService.deleteImages(Array.from(publicIds));
+  }
+
   await pg.deleteOne();
   await Favourite.deleteMany({ pg: pgId });
+  await UploadedImage.deleteMany({
+    $or: [
+      { pg: pgId },
+      ...(publicIds.size > 0
+        ? [{ public_id: { $in: Array.from(publicIds) } }]
+        : []),
+    ],
+  });
   return { id: pgId };
 };
 
 module.exports = {
+  uploadPgImages,
+  deletePgImage,
+  deleteUploadedImage,
   createPg,
   listPgs,
   findNearbyPgs,

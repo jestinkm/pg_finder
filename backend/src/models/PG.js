@@ -75,6 +75,22 @@ const rentSchema = new mongoose.Schema(
   { _id: false }
 );
 
+const pgImageSchema = new mongoose.Schema(
+  {
+    secure_url: {
+      type: String,
+      required: true,
+      trim: true,
+    },
+    public_id: {
+      type: String,
+      required: true,
+      trim: true,
+    },
+  },
+  { _id: false }
+);
+
 const pgSchema = new mongoose.Schema(
   {
     owner: {
@@ -171,6 +187,10 @@ const pgSchema = new mongoose.Schema(
           trim: true,
         },
       ],
+      default: [],
+    },
+    images: {
+      type: [pgImageSchema],
       default: [],
     },
     isActive: {

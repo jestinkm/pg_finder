@@ -1,11 +1,6 @@
-const fs = require('fs');
 const path = require('path');
-const crypto = require('crypto');
 const multer = require('multer');
 const ApiError = require('../utils/ApiError');
-
-const PG_UPLOADS_DIR = path.resolve(__dirname, '../../uploads/pgs');
-fs.mkdirSync(PG_UPLOADS_DIR, { recursive: true });
 
 const ALLOWED_MIME_TYPES = new Set([
   'image/jpeg',
@@ -16,17 +11,8 @@ const ALLOWED_MIME_TYPES = new Set([
 
 const ALLOWED_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.webp']);
 
-const storage = multer.diskStorage({
-  destination: (_req, _file, cb) => {
-    cb(null, PG_UPLOADS_DIR);
-  },
-  filename: (_req, file, cb) => {
-    const ext = path.extname(file.originalname || '').toLowerCase();
-    const safeExt = ALLOWED_EXTENSIONS.has(ext) ? ext : '.jpg';
-    const uniqueName = `pg-${Date.now()}-${crypto.randomBytes(6).toString('hex')}${safeExt}`;
-    cb(null, uniqueName);
-  },
-});
+// Store incoming files in memory so images stream directly to Cloudinary without local disk writes.
+const storage = multer.memoryStorage();
 
 const fileFilter = (_req, file, cb) => {
   const mime = (file.mimetype || '').toLowerCase();
@@ -50,7 +36,7 @@ const uploader = multer({
 });
 
 /**
- * Middleware to handle up to 10 PG photos on field `photos`.
+ * Middleware to handle up to 10 PG photos in memory on field `photos`.
  */
 const uploadPgPhotos = (req, res, next) => {
   uploader.array('photos', 10)(req, res, (err) => {
@@ -72,6 +58,4 @@ const uploadPgPhotos = (req, res, next) => {
 
 module.exports = {
   uploadPgPhotos,
-  PG_UPLOADS_DIR,
 };
-

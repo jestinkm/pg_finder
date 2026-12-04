@@ -37,6 +37,9 @@ const env = Object.freeze({
   firebaseProjectId: process.env.FIREBASE_PROJECT_ID || '',
   firebaseClientEmail: process.env.FIREBASE_CLIENT_EMAIL || '',
   firebasePrivateKey: (process.env.FIREBASE_PRIVATE_KEY || '').replace(/\\n/g, '\n'),
+  cloudinaryCloudName: (process.env.CLOUDINARY_CLOUD_NAME || '').trim(),
+  cloudinaryApiKey: (process.env.CLOUDINARY_API_KEY || '').trim(),
+  cloudinaryApiSecret: (process.env.CLOUDINARY_API_SECRET || '').trim(),
   googleClientId: (process.env.GOOGLE_CLIENT_ID || '').trim(),
   googleClientIds: parseCorsOrigins(process.env.GOOGLE_CLIENT_ID) === '*'
     ? []
