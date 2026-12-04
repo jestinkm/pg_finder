@@ -1,0 +1,109 @@
+import 'package:flutter/foundation.dart';
+import 'package:google_sign_in/google_sign_in.dart';
+
+import '../../../core/config/app_config.dart';
+import '../../../core/errors/api_exception.dart';
+
+/// Handles Google Sign-In account selection and ID token retrieval via
+/// `google_sign_in` v7 without exposing platform details to UI layers.
+class GoogleAuthClient {
+  GoogleAuthClient._();
+
+  static Future<void>? _initializeFuture;
+  static bool _isInitialized = false;
+
+  static Future<void> _ensureInitialized() async {
+    if (_isInitialized) return;
+
+    _initializeFuture ??= GoogleSignIn.instance.initialize(
+      serverClientId: AppConfig.googleServerClientId.isNotEmpty
+          ? AppConfig.googleServerClientId
+          : null,
+    );
+
+    try {
+      await _initializeFuture;
+      _isInitialized = true;
+    } catch (error) {
+      _initializeFuture = null;
+      rethrow;
+    }
+  }
+
+  /// Opens the interactive Google account selector and returns a fresh Google
+  /// ID token, or `null` if the user dismissed account selection.
+  static Future<String?> requestIdToken() async {
+    if (kIsWeb) {
+      throw const ApiException(
+        message: 'Google Sign-In is only supported on Android/iOS mobile apps.',
+      );
+    }
+
+    try {
+      await _ensureInitialized();
+
+      if (!GoogleSignIn.instance.supportsAuthenticate()) {
+        throw const ApiException(
+          message: 'Interactive Google Sign-In is not supported on this device.',
+        );
+      }
+
+      // Sign out cached plugin state so users always see the account selector.
+      try {
+        await GoogleSignIn.instance.signOut();
+      } catch (_) {}
+
+      final GoogleSignInAccount account =
+          await GoogleSignIn.instance.authenticate();
+      final String? idToken = account.authentication.idToken;
+      if (idToken == null || idToken.trim().isEmpty) {
+        throw const ApiException(
+          message:
+              'Unable to retrieve Google ID token. Verify Firebase SHA-1 and OAuth setup.',
+        );
+      }
+      return idToken;
+    } on ApiException {
+      rethrow;
+    } on GoogleSignInException catch (error) {
+      if (error.code == GoogleSignInExceptionCode.canceled ||
+          error.code == GoogleSignInExceptionCode.interrupted) {
+        return null;
+      }
+      throw ApiException(message: _mapGoogleError(error));
+    } catch (_) {
+      throw const ApiException(
+        message: 'Google Sign-In failed. Please try again.',
+      );
+    }
+  }
+
+  /// Clears the cached Google Sign-In session on logout.
+  static Future<void> signOut() async {
+    if (kIsWeb || !_isInitialized) return;
+    try {
+      await GoogleSignIn.instance.signOut();
+    } catch (_) {}
+  }
+
+  static String _mapGoogleError(GoogleSignInException error) {
+    switch (error.code) {
+      case GoogleSignInExceptionCode.clientConfigurationError:
+      case GoogleSignInExceptionCode.providerConfigurationError:
+        return 'Google Sign-In configuration error. Verify SHA-1 fingerprints and google-services.json.';
+      case GoogleSignInExceptionCode.uiUnavailable:
+        return 'Google account selector is currently unavailable on this device.';
+      case GoogleSignInExceptionCode.userMismatch:
+        return 'Selected Google account does not match the active session.';
+      case GoogleSignInExceptionCode.canceled:
+      case GoogleSignInExceptionCode.interrupted:
+        return 'Google Sign-In was cancelled.';
+      case GoogleSignInExceptionCode.unknownError:
+        final String? desc = error.description?.trim();
+        if (desc != null && desc.isNotEmpty) {
+          return 'Google Sign-In failed: $desc';
+        }
+        return 'Unable to complete Google Sign-In right now.';
+    }
+  }
+}
