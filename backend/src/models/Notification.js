@@ -1,6 +1,11 @@
 const mongoose = require('mongoose');
 
-const NOTIFICATION_TYPES = Object.freeze(['new_pg', 'daily_quote', 'general']);
+const NOTIFICATION_TYPES = Object.freeze([
+  'pg_added',
+  'new_pg',
+  'daily_quote',
+  'general',
+]);
 
 const notificationSchema = new mongoose.Schema(
   {
@@ -25,7 +30,8 @@ const notificationSchema = new mongoose.Schema(
       type: String,
       enum: {
         values: NOTIFICATION_TYPES,
-        message: 'Notification type must be new_pg, daily_quote, or general',
+        message:
+            'Notification type must be pg_added, new_pg, daily_quote, or general',
       },
       default: 'general',
     },

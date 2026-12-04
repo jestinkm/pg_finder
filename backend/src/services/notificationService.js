@@ -28,17 +28,22 @@ const buildNewPgNotificationPayload = (pg) => {
 
   let rentSummary = '';
   if (minRent !== undefined && minRent !== null && maxRent !== undefined && maxRent !== null) {
-    rentSummary = ` – ₹${formatRentInr(minRent)} to ₹${formatRentInr(maxRent)}`;
+    rentSummary = ` - ₹${formatRentInr(minRent)} to ₹${formatRentInr(maxRent)}`;
   } else if (minRent !== undefined && minRent !== null) {
-    rentSummary = ` – ₹${formatRentInr(minRent)}/mo`;
+    rentSummary = ` - ₹${formatRentInr(minRent)}/mo`;
   }
 
+  const title = 'New PG Available!';
+  const body = `New PG added: ${pgName} in ${location}${rentSummary}. Check it out now!`;
+
   return {
-    title: 'New PG Available!',
-    body: `New PG added: ${pgName} in ${location}${rentSummary}.`,
+    title,
+    body,
     data: {
-      type: 'new_pg',
+      type: 'pg_added',
       pgId,
+      title,
+      body,
       pgName,
       location,
       minRent: minRent !== undefined && minRent !== null ? String(minRent) : '',
@@ -255,7 +260,7 @@ const notifyUsersOfNewPg = async (pg) => {
   inFlightNewPgIds.add(pgId);
   try {
     const alreadyNotified = await Notification.exists({
-      type: 'new_pg',
+      type: { $in: ['pg_added', 'new_pg'] },
       'data.pgId': pgId,
     });
     if (alreadyNotified) {
@@ -280,7 +285,7 @@ const notifyUsersOfNewPg = async (pg) => {
       userIds,
       title,
       body,
-      type: 'new_pg',
+      type: 'pg_added',
       data,
     });
   } finally {

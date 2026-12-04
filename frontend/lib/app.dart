@@ -176,8 +176,12 @@ class _PgFinderAppState extends State<PgFinderApp> {
     _pendingNotificationRoute = null;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
+      final String postFramePath =
+          _appRouter.router.routerDelegate.currentConfiguration.uri.path;
       _notificationProvider.loadNotifications();
-      _appRouter.router.push(pendingRoute);
+      if (postFramePath != pendingRoute) {
+        _appRouter.router.push(pendingRoute);
+      }
     });
   }
 

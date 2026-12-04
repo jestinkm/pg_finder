@@ -78,7 +78,9 @@ class NotificationProvider extends ChangeNotifier {
     final String? type = data['type']?.toString();
     final String? pgId = data['pgId']?.toString();
 
-    if (type == 'new_pg' && pgId != null && pgId.isNotEmpty) {
+    if ((type == 'pg_added' || type == 'new_pg') &&
+        pgId != null &&
+        pgId.isNotEmpty) {
       onOpenPg?.call(pgId);
       return;
     }

@@ -88,6 +88,7 @@ const sendMulticastToTokens = async (tokens, { title, body, data = {} }) => {
           priority: 'high',
           notification: {
             channelId: 'pg_finder_high_importance',
+            clickAction: 'FLUTTER_NOTIFICATION_CLICK',
           },
         },
       });

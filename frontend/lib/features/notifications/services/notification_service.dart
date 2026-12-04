@@ -131,8 +131,12 @@ class NotificationService {
 
   bool _isFirebaseAvailable = false;
   bool _localInitialized = false;
+  bool _initialMessageHandled = false;
   String? _currentToken;
   final Set<String> _displayedMessageKeys = <String>{};
+  final Set<String> _handledTapMessageIds = <String>{};
+  String? _lastTapSignature;
+  DateTime? _lastTapAt;
 
   bool get isFirebaseAvailable => _isFirebaseAvailable;
   String? get currentToken => _currentToken;
@@ -199,12 +203,23 @@ class NotificationService {
     await _openedAppSub?.cancel();
     _openedAppSub =
         FirebaseMessaging.onMessageOpenedApp.listen((RemoteMessage msg) {
-      onNotificationTap(msg.data);
+      _dispatchNotificationTap(
+        msg.data,
+        onNotificationTap,
+        messageId: msg.messageId,
+      );
     });
 
-    final RemoteMessage? initialMessage = await messaging.getInitialMessage();
-    if (initialMessage != null) {
-      onNotificationTap(initialMessage.data);
+    if (!_initialMessageHandled) {
+      _initialMessageHandled = true;
+      final RemoteMessage? initialMessage = await messaging.getInitialMessage();
+      if (initialMessage != null) {
+        _dispatchNotificationTap(
+          initialMessage.data,
+          onNotificationTap,
+          messageId: initialMessage.messageId,
+        );
+      }
     }
 
     await _tokenRefreshSub?.cancel();
@@ -246,7 +261,11 @@ class NotificationService {
           try {
             final dynamic decoded = jsonDecode(payload);
             if (decoded is Map<String, dynamic>) {
-              onNotificationTap(decoded);
+              _dispatchNotificationTap(
+                decoded,
+                onNotificationTap,
+                messageId: response.id?.toString(),
+              );
             }
           } catch (_) {}
         }
@@ -270,17 +289,51 @@ class NotificationService {
           await _localNotifications.getNotificationAppLaunchDetails();
       final String? launchPayload =
           launchDetails?.notificationResponse?.payload;
-      if ((launchDetails?.didNotificationLaunchApp ?? false) &&
+      if (!_initialMessageHandled &&
+          (launchDetails?.didNotificationLaunchApp ?? false) &&
           launchPayload != null &&
           launchPayload.isNotEmpty) {
+        _initialMessageHandled = true;
         final dynamic decoded = jsonDecode(launchPayload);
         if (decoded is Map<String, dynamic>) {
-          onNotificationTap(decoded);
+          _dispatchNotificationTap(
+            decoded,
+            onNotificationTap,
+            messageId: launchDetails?.notificationResponse?.id?.toString(),
+          );
         }
       }
     } catch (_) {}
 
     _localInitialized = true;
+  }
+
+  void _dispatchNotificationTap(
+    Map<String, dynamic> data,
+    void Function(Map<String, dynamic> data) onNotificationTap, {
+    String? messageId,
+  }) {
+    if (messageId != null && messageId.isNotEmpty) {
+      if (_handledTapMessageIds.contains(messageId)) {
+        return;
+      }
+      _handledTapMessageIds.add(messageId);
+      if (_handledTapMessageIds.length > 50) {
+        _handledTapMessageIds.remove(_handledTapMessageIds.first);
+      }
+    }
+
+    final String signature = '${data['type'] ?? ''}|${data['pgId'] ?? ''}';
+    final DateTime now = DateTime.now();
+    if (_lastTapSignature == signature &&
+        _lastTapAt != null &&
+        now.difference(_lastTapAt!).inMilliseconds < 1500) {
+      return;
+    }
+
+    _lastTapSignature = signature;
+    _lastTapAt = now;
+    onNotificationTap(data);
   }
 
   Future<void> _showForegroundLocalNotification(RemoteMessage message) async {

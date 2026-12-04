@@ -156,7 +156,9 @@ class _NotificationScreenState extends State<NotificationScreen> {
                   const SizedBox(height: 12),
                 ],
                 ...provider.notifications.map((AppNotification item) {
-                  final bool isNewPg = item.type == 'new_pg' && item.pgId != null;
+                  final bool isNewPg =
+                      (item.type == 'pg_added' || item.type == 'new_pg') &&
+                          item.pgId != null;
                   return Padding(
                     padding: const EdgeInsets.only(bottom: 12),
                     child: Card(

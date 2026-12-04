@@ -39,8 +39,10 @@ const sendTestNotificationValidation = [
     .withMessage('Body cannot exceed 500 characters'),
   body('type')
     .optional({ values: 'falsy' })
-    .isIn(['new_pg', 'daily_quote', 'general'])
-    .withMessage('Notification type must be new_pg, daily_quote, or general'),
+    .isIn(['pg_added', 'new_pg', 'daily_quote', 'general'])
+    .withMessage(
+      'Notification type must be pg_added, new_pg, daily_quote, or general'
+    ),
   body('data')
     .optional()
     .isObject()
