@@ -21,7 +21,8 @@ class UserRegisterRequest {
   const UserRegisterRequest({
     required this.name,
     required this.email,
-    required this.password,
+    this.password,
+    this.googleIdToken,
     required this.phone,
     this.dateOfBirth,
     this.address,
@@ -34,7 +35,8 @@ class UserRegisterRequest {
   final String name;
   final DateTime? dateOfBirth;
   final String email;
-  final String password;
+  final String? password;
+  final String? googleIdToken;
   final String? address;
   final String phone;
   final String? gender;
@@ -48,7 +50,9 @@ class UserRegisterRequest {
       if (dateOfBirth != null)
         'dateOfBirth': dateOfBirth!.toIso8601String().split('T').first,
       'email': email.trim(),
-      'password': password,
+      if (password != null && password!.isNotEmpty) 'password': password,
+      if (googleIdToken != null && googleIdToken!.trim().isNotEmpty)
+        'googleIdToken': googleIdToken!.trim(),
       if (address != null && address!.trim().isNotEmpty)
         'address': address!.trim(),
       'phone': phone.trim(),
@@ -66,14 +70,16 @@ class OwnerRegisterRequest {
   const OwnerRegisterRequest({
     required this.name,
     required this.email,
-    required this.password,
+    this.password,
+    this.googleIdToken,
     required this.phone,
     this.address,
   });
 
   final String name;
   final String email;
-  final String password;
+  final String? password;
+  final String? googleIdToken;
   final String phone;
   final String? address;
 
@@ -81,7 +87,9 @@ class OwnerRegisterRequest {
     return <String, dynamic>{
       'name': name.trim(),
       'email': email.trim(),
-      'password': password,
+      if (password != null && password!.isNotEmpty) 'password': password,
+      if (googleIdToken != null && googleIdToken!.trim().isNotEmpty)
+        'googleIdToken': googleIdToken!.trim(),
       'phone': phone.trim(),
       if (address != null && address!.trim().isNotEmpty)
         'address': address!.trim(),

@@ -3,13 +3,14 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/app_animations.dart';
 
-/// Branded Google Sign-In button matching PG Finder's button dimensions and
-/// loading states while preventing duplicate taps.
+/// Branded Google Sign-In button matching PG Finder's button dimensions,
+/// press feedback, and loading states while preventing duplicate taps.
 class GoogleSignInButton extends StatelessWidget {
   const GoogleSignInButton({
     super.key,
-    required this.label,
+    this.label = 'Continue with Google',
     required this.onPressed,
     this.isLoading = false,
     this.isDisabled = false,
@@ -24,47 +25,57 @@ class GoogleSignInButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final bool blocked = isLoading || isDisabled || onPressed == null;
 
-    return OutlinedButton(
-      onPressed: blocked ? null : onPressed,
-      style: OutlinedButton.styleFrom(
-        backgroundColor: Colors.white,
-        foregroundColor: AppTheme.textPrimary,
-        minimumSize: const Size.fromHeight(54),
-        side: const BorderSide(color: AppTheme.borderColor, width: 1.4),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(14),
+    return AnimatedPressScale(
+      enabled: !blocked,
+      child: OutlinedButton(
+        onPressed: blocked ? null : onPressed,
+        style: OutlinedButton.styleFrom(
+          backgroundColor: Colors.white,
+          foregroundColor: AppTheme.textPrimary,
+          minimumSize: const Size.fromHeight(54),
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          side: const BorderSide(color: AppTheme.borderColor, width: 1.4),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+          ),
+          textStyle: const TextStyle(
+            fontSize: 15.5,
+            fontWeight: FontWeight.w600,
+          ),
         ),
-        textStyle: const TextStyle(
-          fontSize: 15.5,
-          fontWeight: FontWeight.w600,
+        child: AnimatedSwitcher(
+          duration: const Duration(milliseconds: 180),
+          child: isLoading
+              ? const SizedBox(
+                  key: ValueKey<String>('google_loading'),
+                  width: 22,
+                  height: 22,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2.4,
+                    color: AppTheme.deepBlue,
+                  ),
+                )
+              : Row(
+                  key: ValueKey<String>('google_label_$label'),
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: <Widget>[
+                    const SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CustomPaint(painter: _GoogleLogoPainter()),
+                    ),
+                    const SizedBox(width: 12),
+                    Flexible(
+                      child: Text(
+                        label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                ),
         ),
       ),
-      child: isLoading
-          ? const SizedBox(
-              width: 22,
-              height: 22,
-              child: CircularProgressIndicator(
-                strokeWidth: 2.4,
-                color: AppTheme.deepBlue,
-              ),
-            )
-          : Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: <Widget>[
-                const SizedBox(
-                  width: 20,
-                  height: 20,
-                  child: CustomPaint(painter: _GoogleLogoPainter()),
-                ),
-                const SizedBox(width: 12),
-                Flexible(
-                  child: Text(
-                    label,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-              ],
-            ),
     );
   }
 }

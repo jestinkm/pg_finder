@@ -4,9 +4,13 @@ import 'package:provider/provider.dart';
 
 import '../../../core/router/app_routes.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/utils/responsive.dart';
+import '../../../core/widgets/app_animations.dart';
 import '../../../core/widgets/error_banner.dart';
 import '../../auth/models/user_model.dart';
 import '../../auth/providers/auth_provider.dart';
+import '../../bookings/providers/booking_provider.dart';
+import '../../chat/providers/chat_provider.dart';
 import '../../notifications/providers/notification_provider.dart';
 import '../providers/owner_pg_provider.dart';
 
@@ -79,6 +83,12 @@ class OwnerProfileScreen extends StatelessWidget {
     await authProvider.logout();
     ownerProvider.reset();
     notificationProvider.reset();
+    try {
+      if (context.mounted) {
+        context.read<BookingProvider>().reset();
+        context.read<ChatProvider>().reset();
+      }
+    } catch (_) {}
 
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -119,96 +129,209 @@ class OwnerProfileScreen extends StatelessWidget {
         ],
       ),
       body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(20),
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 480),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: <Widget>[
-                  if (authProvider.errorMessage != null) ...<Widget>[
-                    ErrorBanner(message: authProvider.errorMessage!),
-                    const SizedBox(height: 16),
-                  ],
-                  Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(24),
-                      child: Column(
-                        children: <Widget>[
-                          CircleAvatar(
-                            radius: 36,
-                            backgroundColor:
-                                AppTheme.deepBlue.withValues(alpha: 0.12),
-                            child: const Icon(
-                              Icons.real_estate_agent_rounded,
-                              size: 36,
-                              color: AppTheme.deepBlue,
-                            ),
-                          ),
-                          const SizedBox(height: 14),
-                          Text(
-                            owner?.name ?? '',
-                            style: Theme.of(context).textTheme.titleLarge,
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            owner?.email ?? '',
-                            style: Theme.of(context).textTheme.bodyMedium,
-                          ),
-                          const SizedBox(height: 10),
-                          Chip(
-                            label: Text(
-                              owner?.role.displayName ?? 'PG Owner',
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w600,
-                                color: AppTheme.deepBlue,
-                              ),
-                            ),
-                            backgroundColor: AppTheme.softTeal,
-                            side: BorderSide.none,
-                          ),
-                          const Divider(height: 28),
-                          if (owner != null) ...<Widget>[
-                            _RowItem(
-                              icon: Icons.phone_outlined,
-                              label: 'Phone',
-                              value: owner.phone,
-                            ),
-                            if (owner.address != null &&
-                                owner.address!.isNotEmpty)
-                              _RowItem(
-                                icon: Icons.location_on_outlined,
-                                label: 'Address',
-                                value: owner.address!,
-                              ),
-                          ],
-                        ],
-                      ),
-                    ),
-                  ),
-                  if (owner != null) ...<Widget>[
-                    const SizedBox(height: 16),
-                    FilledButton.icon(
-                      onPressed: () => _openEditProfile(context, owner),
-                      icon: const Icon(Icons.edit_outlined),
-                      label: const Text('Edit Profile'),
-                    ),
-                  ],
-                  const SizedBox(height: 12),
-                  OutlinedButton.icon(
-                    onPressed: () => _handleLogout(context),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: AppTheme.errorColor,
-                      side: const BorderSide(color: AppTheme.errorColor),
-                    ),
-                    icon: const Icon(Icons.logout_rounded),
-                    label: const Text('Logout'),
-                  ),
-                ],
+        child: LayoutBuilder(
+          builder: (BuildContext context, BoxConstraints constraints) {
+            final double horizontalPad =
+                Responsive.horizontalPadding(constraints.maxWidth);
+            final bool isCompact = Responsive.isCompact(constraints.maxWidth);
+
+            return SingleChildScrollView(
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+              padding: EdgeInsets.symmetric(
+                horizontal: horizontalPad,
+                vertical: 16,
               ),
-            ),
-          ),
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 540),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: <Widget>[
+                      if (authProvider.errorMessage != null) ...<Widget>[
+                        ErrorBanner(message: authProvider.errorMessage!),
+                        const SizedBox(height: 16),
+                      ],
+                      FadeSlideEntrance(
+                        child: Card(
+                          child: Padding(
+                            padding: EdgeInsets.all(isCompact ? 16 : 24),
+                            child: Column(
+                              children: <Widget>[
+                                CircleAvatar(
+                                  radius: 36,
+                                  backgroundColor:
+                                      AppTheme.deepBlue.withValues(alpha: 0.12),
+                                  child: owner?.profilePicture != null &&
+                                          owner!.profilePicture!.isNotEmpty
+                                      ? ClipOval(
+                                          child: Image.network(
+                                            owner.profilePicture!,
+                                            width: 72,
+                                            height: 72,
+                                            fit: BoxFit.cover,
+                                            errorBuilder: (_, __, ___) =>
+                                                const Icon(
+                                              Icons.real_estate_agent_rounded,
+                                              size: 36,
+                                              color: AppTheme.deepBlue,
+                                            ),
+                                          ),
+                                        )
+                                      : const Icon(
+                                          Icons.real_estate_agent_rounded,
+                                          size: 36,
+                                          color: AppTheme.deepBlue,
+                                        ),
+                                ),
+                                const SizedBox(height: 14),
+                                Text(
+                                  owner?.name ?? '',
+                                  style: Theme.of(context).textTheme.titleLarge,
+                                  textAlign: TextAlign.center,
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  owner?.email ?? '',
+                                  style: Theme.of(context).textTheme.bodyMedium,
+                                  textAlign: TextAlign.center,
+                                ),
+                                const SizedBox(height: 10),
+                                Chip(
+                                  label: Text(
+                                    owner?.role.displayName ?? 'PG Owner',
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w600,
+                                      color: AppTheme.deepBlue,
+                                    ),
+                                  ),
+                                  backgroundColor: AppTheme.softTeal,
+                                  side: BorderSide.none,
+                                ),
+                                const Divider(height: 28),
+                                if (owner != null) ...<Widget>[
+                                  _RowItem(
+                                    icon: Icons.phone_outlined,
+                                    label: 'Phone',
+                                    value: owner.phone.isNotEmpty
+                                        ? owner.phone
+                                        : 'Not added yet',
+                                  ),
+                                  if (owner.address != null &&
+                                      owner.address!.isNotEmpty)
+                                    _RowItem(
+                                      icon: Icons.location_on_outlined,
+                                      label: 'Address',
+                                      value: owner.address!,
+                                    ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                      if (owner != null) ...<Widget>[
+                        const SizedBox(height: 16),
+                        Card(
+                          child: Column(
+                            children: <Widget>[
+                              ListTile(
+                                leading: const Icon(
+                                  Icons.inbox_outlined,
+                                  color: AppTheme.deepBlue,
+                                ),
+                                title: const Text('Booking Requests'),
+                                subtitle: const Text(
+                                  'View and manage seeker enquiries',
+                                ),
+                                trailing: const Icon(
+                                  Icons.arrow_forward_ios_rounded,
+                                  size: 16,
+                                ),
+                                onTap: () =>
+                                    context.push(AppRoutes.ownerBookings),
+                              ),
+                              const Divider(height: 1),
+                              ListTile(
+                                leading: const Icon(
+                                  Icons.chat_bubble_outline_rounded,
+                                  color: AppTheme.deepBlue,
+                                ),
+                                title: const Text('Messages'),
+                                subtitle: const Text(
+                                  'Chat with PG seekers in real time',
+                                ),
+                                trailing: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: <Widget>[
+                                    Builder(
+                                      builder: (BuildContext ctx) {
+                                        int unread = 0;
+                                        try {
+                                          unread = ctx
+                                              .watch<ChatProvider>()
+                                              .totalUnreadCount;
+                                        } catch (_) {}
+                                        if (unread <= 0) {
+                                          return const SizedBox.shrink();
+                                        }
+                                        return Container(
+                                          margin:
+                                              const EdgeInsets.only(right: 8),
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 8,
+                                            vertical: 2,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: AppTheme.teal,
+                                            borderRadius:
+                                                BorderRadius.circular(12),
+                                          ),
+                                          child: Text(
+                                            '$unread',
+                                            style: const TextStyle(
+                                              color: Colors.white,
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                          ),
+                                        );
+                                      },
+                                    ),
+                                    const Icon(
+                                      Icons.arrow_forward_ios_rounded,
+                                      size: 16,
+                                    ),
+                                  ],
+                                ),
+                                onTap: () =>
+                                    context.push(AppRoutes.conversations),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+                        FilledButton.icon(
+                          onPressed: () => _openEditProfile(context, owner),
+                          icon: const Icon(Icons.edit_outlined),
+                          label: const Text('Edit Profile'),
+                        ),
+                      ],
+                      const SizedBox(height: 12),
+                      OutlinedButton.icon(
+                        onPressed: () => _handleLogout(context),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: AppTheme.errorColor,
+                          side: const BorderSide(color: AppTheme.errorColor),
+                        ),
+                        icon: const Icon(Icons.logout_rounded),
+                        label: const Text('Logout'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
         ),
       ),
     );
@@ -379,29 +502,65 @@ class _RowItem extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          Icon(icon, size: 18, color: AppTheme.textSecondary),
-          const SizedBox(width: 10),
-          SizedBox(
-            width: 84,
-            child: Text(
-              label,
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                    fontWeight: FontWeight.w600,
+      child: LayoutBuilder(
+        builder: (BuildContext context, BoxConstraints box) {
+          if (box.maxWidth < 280) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Row(
+                  children: <Widget>[
+                    Icon(icon, size: 17, color: AppTheme.textSecondary),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        label,
+                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                              fontWeight: FontWeight.w600,
+                            ),
+                      ),
+                    ),
+                  ],
+                ),
+                Padding(
+                  padding: const EdgeInsets.only(left: 25, top: 2),
+                  child: Text(
+                    value,
+                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                          color: AppTheme.textPrimary,
+                        ),
                   ),
-            ),
-          ),
-          Expanded(
-            child: Text(
-              value,
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                    color: AppTheme.textPrimary,
-                  ),
-            ),
-          ),
-        ],
+                ),
+              ],
+            );
+          }
+
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Icon(icon, size: 18, color: AppTheme.textSecondary),
+              const SizedBox(width: 10),
+              ConstrainedBox(
+                constraints: const BoxConstraints(minWidth: 78, maxWidth: 100),
+                child: Text(
+                  label,
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  value,
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                        color: AppTheme.textPrimary,
+                      ),
+                ),
+              ),
+            ],
+          );
+        },
       ),
     );
   }

@@ -8,7 +8,7 @@ import '../../pg_listings/models/pg_model.dart';
 import '../services/location_service.dart';
 import '../services/pg_map_service.dart';
 
-/// Holds Google Map camera/search center, radius, nearby PG markers,
+/// Holds map camera/search center, radius, nearby PG markers,
 /// selected PG card, and location permission state.
 class PgMapProvider extends ChangeNotifier {
   PgMapProvider({

@@ -48,11 +48,15 @@ const login = async (req, res) => {
  * Verifies a Google ID token and returns a JWT token + profile.
  */
 const googleLogin = async (req, res) => {
-  const result = await authService.loginWithGoogle(req.body.idToken);
+  const result = await authService.loginWithGoogle(req.body.idToken, {
+    requireExisting: req.body.requireExisting === true,
+  });
 
   return ApiResponse.ok(res, {
     statusCode: 200,
-    message: 'Google login successful',
+    message: result.registrationRequired
+      ? 'Google account verified. Complete your profile to finish registration.'
+      : 'Google login successful',
     data: result,
   });
 };

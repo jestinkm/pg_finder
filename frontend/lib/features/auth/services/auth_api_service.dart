@@ -53,6 +53,46 @@ class AuthApiService {
     return _parseAuthResponse(response.data);
   }
 
+  Future<GoogleLoginResult> authenticateWithGoogle(
+    String idToken, {
+    bool requireExisting = false,
+  }) async {
+    final Response<Map<String, dynamic>> response =
+        await _apiClient.post<Map<String, dynamic>>(
+      ApiEndpoints.googleAuth,
+      data: <String, dynamic>{
+        'idToken': idToken,
+        if (requireExisting) 'requireExisting': true,
+      },
+    );
+
+    final Map<String, dynamic>? body = response.data;
+    if (body == null) {
+      throw const ApiException(message: 'Empty response from server');
+    }
+
+    final Map<String, dynamic> payload = body['data'] is Map<String, dynamic>
+        ? body['data'] as Map<String, dynamic>
+        : body;
+
+    if (payload['registrationRequired'] == true) {
+      final Map<String, dynamic> profile =
+          payload['googleProfile'] is Map<String, dynamic>
+              ? payload['googleProfile'] as Map<String, dynamic>
+              : const <String, dynamic>{};
+      return GoogleLoginResult.needsRegistration(
+        GoogleSignUpPrefill(
+          idToken: idToken,
+          email: (profile['email'] ?? '').toString(),
+          name: profile['name']?.toString(),
+          photoUrl: profile['picture']?.toString(),
+        ),
+      );
+    }
+
+    return GoogleLoginResult.authenticated(_parseAuthResponse(body));
+  }
+
   Future<UserModel> getMe() async {
     final Response<Map<String, dynamic>> response =
         await _apiClient.get<Map<String, dynamic>>(ApiEndpoints.me);

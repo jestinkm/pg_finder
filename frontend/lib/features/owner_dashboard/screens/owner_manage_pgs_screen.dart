@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 
 import '../../../core/router/app_routes.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/utils/responsive.dart';
 import '../../pg_listings/models/pg_model.dart';
 import '../../pg_listings/widgets/pg_state_views.dart';
 import '../providers/owner_pg_provider.dart';
@@ -123,46 +124,66 @@ class _OwnerManagePgsScreenState extends State<OwnerManagePgsScreen> {
         label: const Text('Add PG'),
       ),
       body: SafeArea(
-        child: Column(
-          children: <Widget>[
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
-              child: Row(
-                children: <Widget>[
-                  ChoiceChip(
-                    label: Text('All (${ownerProvider.totalListings})'),
-                    selected: _statusFilter == _OwnerListingStatusFilter.all,
-                    onSelected: (_) => setState(
-                      () => _statusFilter = _OwnerListingStatusFilter.all,
-                    ),
+        child: LayoutBuilder(
+          builder: (BuildContext context, BoxConstraints constraints) {
+            final double horizontalPad =
+                Responsive.horizontalPadding(constraints.maxWidth);
+
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    horizontalPad,
+                    8,
+                    horizontalPad,
+                    12,
                   ),
-                  const SizedBox(width: 8),
-                  ChoiceChip(
-                    label: Text('Active (${ownerProvider.activeListings})'),
-                    selected: _statusFilter == _OwnerListingStatusFilter.active,
-                    onSelected: (_) => setState(
-                      () => _statusFilter = _OwnerListingStatusFilter.active,
-                    ),
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: <Widget>[
+                      ChoiceChip(
+                        label: Text('All (${ownerProvider.totalListings})'),
+                        selected:
+                            _statusFilter == _OwnerListingStatusFilter.all,
+                        onSelected: (_) => setState(
+                          () => _statusFilter = _OwnerListingStatusFilter.all,
+                        ),
+                      ),
+                      ChoiceChip(
+                        label:
+                            Text('Active (${ownerProvider.activeListings})'),
+                        selected:
+                            _statusFilter == _OwnerListingStatusFilter.active,
+                        onSelected: (_) => setState(
+                          () =>
+                              _statusFilter = _OwnerListingStatusFilter.active,
+                        ),
+                      ),
+                      ChoiceChip(
+                        label: Text(
+                          'Inactive (${ownerProvider.inactiveListings})',
+                        ),
+                        selected: _statusFilter ==
+                            _OwnerListingStatusFilter.inactive,
+                        onSelected: (_) => setState(
+                          () => _statusFilter =
+                              _OwnerListingStatusFilter.inactive,
+                        ),
+                      ),
+                    ],
                   ),
-                  const SizedBox(width: 8),
-                  ChoiceChip(
-                    label: Text('Inactive (${ownerProvider.inactiveListings})'),
-                    selected:
-                        _statusFilter == _OwnerListingStatusFilter.inactive,
-                    onSelected: (_) => setState(
-                      () => _statusFilter = _OwnerListingStatusFilter.inactive,
-                    ),
+                ),
+                Expanded(
+                  child: RefreshIndicator(
+                    onRefresh: () => ownerProvider.loadMyListings(),
+                    child: _buildListBody(ownerProvider, filtered),
                   ),
-                ],
-              ),
-            ),
-            Expanded(
-              child: RefreshIndicator(
-                onRefresh: () => ownerProvider.loadMyListings(),
-                child: _buildListBody(ownerProvider, filtered),
-              ),
-            ),
-          ],
+                ),
+              ],
+            );
+          },
         ),
       ),
     );
@@ -184,36 +205,46 @@ class _OwnerManagePgsScreenState extends State<OwnerManagePgsScreen> {
     }
 
     if (filtered.isEmpty) {
-      return ListView(
-        children: <Widget>[
-          const SizedBox(height: 60),
-          PgEmptyView(
-            icon: Icons.apartment_outlined,
-            title: _statusFilter == _OwnerListingStatusFilter.all
-                ? 'No PG listings yet'
-                : 'No matching listings',
-            subtitle: _statusFilter == _OwnerListingStatusFilter.all
-                ? 'Tap "Add PG" to publish your first property.'
-                : 'Try switching status filter to view other listings.',
-            actionLabel: _statusFilter == _OwnerListingStatusFilter.all
-                ? 'Add New PG'
-                : 'Show All',
-            onAction: () {
-              if (_statusFilter == _OwnerListingStatusFilter.all) {
-                context.push(AppRoutes.ownerAddPg);
-              } else {
-                setState(() => _statusFilter = _OwnerListingStatusFilter.all);
-              }
-            },
-          ),
-        ],
+      return LayoutBuilder(
+        builder: (BuildContext context, BoxConstraints box) {
+          return ListView(
+            children: <Widget>[
+              ConstrainedBox(
+                constraints: BoxConstraints(minHeight: box.maxHeight),
+                child: Center(
+                  child: PgEmptyView(
+                    icon: Icons.apartment_outlined,
+                    title: _statusFilter == _OwnerListingStatusFilter.all
+                        ? 'No PG listings yet'
+                        : 'No matching listings',
+                    subtitle: _statusFilter == _OwnerListingStatusFilter.all
+                        ? 'Tap "Add PG" to publish your first property.'
+                        : 'Try switching status filter to view other listings.',
+                    actionLabel: _statusFilter == _OwnerListingStatusFilter.all
+                        ? 'Add New PG'
+                        : 'Show All',
+                    onAction: () {
+                      if (_statusFilter == _OwnerListingStatusFilter.all) {
+                        context.push(AppRoutes.ownerAddPg);
+                      } else {
+                        setState(
+                          () => _statusFilter = _OwnerListingStatusFilter.all,
+                        );
+                      }
+                    },
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
       );
     }
 
-    return ListView.separated(
-      padding: const EdgeInsets.fromLTRB(20, 4, 20, 96),
+    return ResponsiveCardListView(
       itemCount: filtered.length,
-      separatorBuilder: (_, __) => const SizedBox(height: 16),
+      topPadding: 4,
+      bottomPadding: 96,
       itemBuilder: (BuildContext context, int index) {
         final PgModel pg = filtered[index];
         return OwnerPgCard(
@@ -229,4 +260,3 @@ class _OwnerManagePgsScreenState extends State<OwnerManagePgsScreen> {
     );
   }
 }
-

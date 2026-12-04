@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 
 import '../../../core/router/app_routes.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/utils/responsive.dart';
 import '../models/pg_model.dart';
 import '../providers/favourite_provider.dart';
 import '../providers/pg_provider.dart';
@@ -25,44 +26,68 @@ class FavouritesScreen extends StatelessWidget {
     final List<PgModel> favourites = favProvider.favouritePgs;
 
     return SafeArea(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
-            child: Row(
-              children: <Widget>[
-                Expanded(
-                  child: Text(
-                    'Favourites',
-                    style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                          fontSize: 24,
+      child: LayoutBuilder(
+        builder: (BuildContext context, BoxConstraints constraints) {
+          final double horizontalPad =
+              Responsive.horizontalPadding(constraints.maxWidth);
+          final bool isCompact = Responsive.isCompact(constraints.maxWidth);
+
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              Padding(
+                padding: EdgeInsets.fromLTRB(
+                  horizontalPad,
+                  isCompact ? 12 : 16,
+                  horizontalPad,
+                  12,
+                ),
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: <Widget>[
+                    Text(
+                      'Favourites',
+                      style: Theme.of(context)
+                          .textTheme
+                          .headlineMedium
+                          ?.copyWith(fontSize: isCompact ? 22 : 24),
+                    ),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        TextButton.icon(
+                          onPressed: () => context.push(AppRoutes.comparePg),
+                          icon: const Icon(
+                            Icons.compare_arrows_rounded,
+                            size: 18,
+                          ),
+                          label: Text(
+                            pgProvider.comparePgs.isNotEmpty
+                                ? 'Compare (${pgProvider.comparePgs.length})'
+                                : 'Compare',
+                          ),
                         ),
-                  ),
+                        IconButton(
+                          tooltip: 'Refresh Favourites',
+                          onPressed: favProvider.isLoading
+                              ? null
+                              : () => favProvider.loadFavourites(),
+                          icon: const Icon(Icons.refresh_rounded),
+                        ),
+                      ],
+                    ),
+                  ],
                 ),
-                TextButton.icon(
-                  onPressed: () => context.push(AppRoutes.comparePg),
-                  icon: const Icon(Icons.compare_arrows_rounded, size: 18),
-                  label: Text(
-                    pgProvider.comparePgs.isNotEmpty
-                        ? 'Compare (${pgProvider.comparePgs.length})'
-                        : 'Compare',
-                  ),
-                ),
-                IconButton(
-                  tooltip: 'Refresh Favourites',
-                  onPressed: favProvider.isLoading
-                      ? null
-                      : () => favProvider.loadFavourites(),
-                  icon: const Icon(Icons.refresh_rounded),
-                ),
-              ],
-            ),
-          ),
-          Expanded(
-            child: _buildBody(context, favProvider, pgProvider, favourites),
-          ),
-        ],
+              ),
+              Expanded(
+                child: _buildBody(context, favProvider, pgProvider, favourites),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -85,30 +110,36 @@ class FavouritesScreen extends StatelessWidget {
     }
 
     if (favourites.isEmpty) {
-      return RefreshIndicator(
-        onRefresh: () => favProvider.loadFavourites(),
-        child: ListView(
-          children: <Widget>[
-            const SizedBox(height: 80),
-            PgEmptyView(
-              icon: Icons.favorite_border_rounded,
-              title: 'No favourite PGs yet',
-              subtitle:
-                  'Tap the heart icon on any PG card to save it here for quick access.',
-              actionLabel: 'Browse PGs',
-              onAction: onBrowsePgs,
+      return LayoutBuilder(
+        builder: (BuildContext context, BoxConstraints box) {
+          return RefreshIndicator(
+            onRefresh: () => favProvider.loadFavourites(),
+            child: ListView(
+              children: <Widget>[
+                ConstrainedBox(
+                  constraints: BoxConstraints(minHeight: box.maxHeight),
+                  child: Center(
+                    child: PgEmptyView(
+                      icon: Icons.favorite_border_rounded,
+                      title: 'No favourite PGs yet',
+                      subtitle:
+                          'Tap the heart icon on any PG card to save it here for quick access.',
+                      actionLabel: 'Browse PGs',
+                      onAction: onBrowsePgs,
+                    ),
+                  ),
+                ),
+              ],
             ),
-          ],
-        ),
+          );
+        },
       );
     }
 
     return RefreshIndicator(
       onRefresh: () => favProvider.loadFavourites(),
-      child: ListView.separated(
-        padding: const EdgeInsets.fromLTRB(20, 6, 20, 24),
+      child: ResponsiveCardListView(
         itemCount: favourites.length,
-        separatorBuilder: (_, __) => const SizedBox(height: 16),
         itemBuilder: (BuildContext context, int index) {
           final PgModel pg = favourites[index];
           return PgCard(

@@ -5,21 +5,27 @@ import '../models/location_preset.dart';
 import '../models/pg_filter_model.dart';
 import '../models/pg_model.dart';
 import '../models/recommendation_model.dart';
+import '../models/review_model.dart';
 import '../services/pg_service.dart';
+import '../services/review_service.dart';
 import '../services/user_preferences_service.dart';
 
-/// Manages PG listings, search/filters, nearby lookup, compare selection, and location.
+/// Manages PG listings, search/filters, nearby lookup, compare selection,
+/// location, and PG ratings & reviews.
 class PgProvider extends ChangeNotifier {
   static const int maxComparePgs = 4;
 
   PgProvider({
     required PgService pgService,
     UserPreferencesService? preferencesService,
+    ReviewService? reviewService,
   })  : _pgService = pgService,
-        _preferencesService = preferencesService ?? UserPreferencesService();
+        _preferencesService = preferencesService ?? UserPreferencesService(),
+        _reviewService = reviewService ?? ReviewService(pgService.apiClient);
 
   final PgService _pgService;
   final UserPreferencesService _preferencesService;
+  final ReviewService _reviewService;
 
   String? _activeUserId;
   String? _userGender;
@@ -43,6 +49,13 @@ class PgProvider extends ChangeNotifier {
   bool _isLoadingList = false;
   bool _isLoadingMore = false;
   bool _isLoadingDetails = false;
+  bool _isLoadingReviews = false;
+  bool _isSubmittingReview = false;
+  String? _deletingReviewId;
+
+  List<ReviewModel> _selectedPgReviews = <ReviewModel>[];
+  ReviewSummary _selectedPgReviewSummary =
+      const ReviewSummary(averageRating: 0, totalReviews: 0);
 
   int _currentPage = 1;
   int _totalPages = 1;
@@ -53,6 +66,8 @@ class PgProvider extends ChangeNotifier {
   String? _preferencesError;
   String? _listError;
   String? _detailsError;
+  String? _reviewsError;
+  String? _reviewActionError;
 
   SelectedLocation get selectedLocation => _selectedLocation;
   PgFilter get filter => _filter;
@@ -74,14 +89,33 @@ class PgProvider extends ChangeNotifier {
   bool get isLoadingList => _isLoadingList;
   bool get isLoadingMore => _isLoadingMore;
   bool get isLoadingDetails => _isLoadingDetails;
+  bool get isLoadingReviews => _isLoadingReviews;
+  bool get isSubmittingReview => _isSubmittingReview;
+  String? get deletingReviewId => _deletingReviewId;
   bool get hasMorePgs => _currentPage < _totalPages;
   int get totalPgsCount => _totalPgsCount;
+
+  List<ReviewModel> get selectedPgReviews =>
+      List<ReviewModel>.unmodifiable(_selectedPgReviews);
+  ReviewSummary get selectedPgReviewSummary => _selectedPgReviewSummary;
 
   String? get homeError => _homeError;
   String? get recommendationsError => _recommendationsError;
   String? get preferencesError => _preferencesError;
   String? get listError => _listError;
   String? get detailsError => _detailsError;
+  String? get reviewsError => _reviewsError;
+  String? get reviewActionError => _reviewActionError;
+
+  ReviewModel? userReviewFor(String? userId) {
+    if (userId == null || userId.isEmpty) return null;
+    for (final ReviewModel review in _selectedPgReviews) {
+      if (review.user.id == userId) {
+        return review;
+      }
+    }
+    return null;
+  }
 
   bool isSelectedForCompare(String pgId) =>
       _comparePgs.any((PgModel pg) => pg.id == pgId);
@@ -423,10 +457,20 @@ class PgProvider extends ChangeNotifier {
     _isLoadingDetails = true;
     _selectedPg = null;
     _detailsError = null;
+    _selectedPgReviews = <ReviewModel>[];
+    _selectedPgReviewSummary =
+        const ReviewSummary(averageRating: 0, totalReviews: 0);
+    _reviewsError = null;
+    _reviewActionError = null;
     notifyListeners();
 
     try {
-      _selectedPg = await _pgService.getPgById(pgId);
+      final PgModel pg = await _pgService.getPgById(pgId);
+      _selectedPg = pg;
+      _selectedPgReviewSummary = ReviewSummary(
+        averageRating: pg.averageRating,
+        totalReviews: pg.totalReviews,
+      );
     } on ApiException catch (error) {
       _detailsError = error.message;
     } catch (_) {
@@ -435,6 +479,166 @@ class PgProvider extends ChangeNotifier {
       _isLoadingDetails = false;
       notifyListeners();
     }
+
+    if (_selectedPg != null) {
+      await loadReviewsForPg(pgId);
+    }
+  }
+
+  Future<void> loadReviewsForPg(String pgId) async {
+    _isLoadingReviews = true;
+    _reviewsError = null;
+    notifyListeners();
+
+    try {
+      final PgReviewsResponse res = await _reviewService.getReviewsForPg(pgId);
+      _selectedPgReviews = res.reviews;
+      _selectedPgReviewSummary = res.summary;
+      _syncPgRatingCache(pgId, res.summary);
+    } on ApiException catch (error) {
+      _reviewsError = error.message;
+    } catch (_) {
+      _reviewsError = 'Unable to load reviews right now.';
+    } finally {
+      _isLoadingReviews = false;
+      notifyListeners();
+    }
+  }
+
+  Future<bool> addReview({
+    required String pgId,
+    required int rating,
+    required String comment,
+  }) async {
+    if (_isSubmittingReview) return false;
+
+    _isSubmittingReview = true;
+    _reviewActionError = null;
+    notifyListeners();
+
+    try {
+      final ReviewMutationResult res = await _reviewService.addReview(
+        pgId: pgId,
+        rating: rating,
+        comment: comment,
+      );
+      _selectedPgReviewSummary = res.summary;
+      _syncPgRatingCache(pgId, res.summary);
+      if (res.review != null) {
+        _selectedPgReviews = <ReviewModel>[
+          res.review!,
+          ..._selectedPgReviews.where((ReviewModel r) => r.id != res.review!.id),
+        ];
+      }
+      await loadReviewsForPg(pgId);
+      return true;
+    } on ApiException catch (error) {
+      _reviewActionError = error.message;
+      return false;
+    } catch (_) {
+      _reviewActionError = 'Unable to submit your review. Please try again.';
+      return false;
+    } finally {
+      _isSubmittingReview = false;
+      notifyListeners();
+    }
+  }
+
+  Future<bool> updateReview({
+    required String pgId,
+    required String reviewId,
+    required int rating,
+    required String comment,
+  }) async {
+    if (_isSubmittingReview) return false;
+
+    _isSubmittingReview = true;
+    _reviewActionError = null;
+    notifyListeners();
+
+    try {
+      final ReviewMutationResult res = await _reviewService.updateReview(
+        reviewId: reviewId,
+        rating: rating,
+        comment: comment,
+      );
+      _selectedPgReviewSummary = res.summary;
+      _syncPgRatingCache(pgId, res.summary);
+      await loadReviewsForPg(pgId);
+      return true;
+    } on ApiException catch (error) {
+      _reviewActionError = error.message;
+      return false;
+    } catch (_) {
+      _reviewActionError = 'Unable to update your review. Please try again.';
+      return false;
+    } finally {
+      _isSubmittingReview = false;
+      notifyListeners();
+    }
+  }
+
+  Future<bool> deleteReview({
+    required String pgId,
+    required String reviewId,
+  }) async {
+    if (_deletingReviewId != null) return false;
+
+    _deletingReviewId = reviewId;
+    _reviewActionError = null;
+    notifyListeners();
+
+    try {
+      final ReviewMutationResult res =
+          await _reviewService.deleteReview(reviewId);
+      _selectedPgReviews = _selectedPgReviews
+          .where((ReviewModel r) => r.id != reviewId)
+          .toList();
+      _selectedPgReviewSummary = res.summary;
+      _syncPgRatingCache(pgId, res.summary);
+      await loadReviewsForPg(pgId);
+      return true;
+    } on ApiException catch (error) {
+      _reviewActionError = error.message;
+      return false;
+    } catch (_) {
+      _reviewActionError = 'Unable to delete your review. Please try again.';
+      return false;
+    } finally {
+      _deletingReviewId = null;
+      notifyListeners();
+    }
+  }
+
+  void _syncPgRatingCache(String pgId, ReviewSummary summary) {
+    if (_selectedPg?.id == pgId) {
+      _selectedPg = _selectedPg!.copyWithRating(
+        averageRating: summary.averageRating,
+        totalReviews: summary.totalReviews,
+      );
+    }
+
+    _allPgs = _replacePgRating(_allPgs, pgId, summary);
+    _nearbyPgs = _replacePgRating(_nearbyPgs, pgId, summary);
+    _recentPgs = _replacePgRating(_recentPgs, pgId, summary);
+    _recommendedPgs = _replacePgRating(_recommendedPgs, pgId, summary);
+  }
+
+  List<PgModel> _replacePgRating(
+    List<PgModel> list,
+    String pgId,
+    ReviewSummary summary,
+  ) {
+    return list
+        .map(
+          (PgModel item) => item.id == pgId
+              ? item.copyWithRating(
+                  averageRating: summary.averageRating,
+                  totalReviews: summary.totalReviews,
+                )
+              : item,
+        )
+        .toList();
   }
 
   void reset() {
@@ -454,13 +658,21 @@ class PgProvider extends ChangeNotifier {
     _isLoadingMore = false;
     _isLoadingRecommendations = false;
     _isSavingPreferences = false;
+    _isLoadingReviews = false;
+    _isSubmittingReview = false;
+    _deletingReviewId = null;
     _comparePgs.clear();
     _selectedPg = null;
+    _selectedPgReviews = <ReviewModel>[];
+    _selectedPgReviewSummary =
+        const ReviewSummary(averageRating: 0, totalReviews: 0);
     _homeError = null;
     _recommendationsError = null;
     _preferencesError = null;
     _listError = null;
     _detailsError = null;
+    _reviewsError = null;
+    _reviewActionError = null;
     notifyListeners();
   }
 

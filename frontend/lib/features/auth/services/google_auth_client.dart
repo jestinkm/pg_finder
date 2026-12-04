@@ -4,6 +4,22 @@ import 'package:google_sign_in/google_sign_in.dart';
 import '../../../core/config/app_config.dart';
 import '../../../core/errors/api_exception.dart';
 
+/// Verified Google account selection output returned prior to backend sign-in
+/// or form-backed registration.
+class GoogleAccountAuthResult {
+  const GoogleAccountAuthResult({
+    required this.idToken,
+    required this.email,
+    this.displayName,
+    this.photoUrl,
+  });
+
+  final String idToken;
+  final String email;
+  final String? displayName;
+  final String? photoUrl;
+}
+
 /// Handles Google Sign-In account selection and ID token retrieval via
 /// `google_sign_in` v7 without exposing platform details to UI layers.
 class GoogleAuthClient {
@@ -30,9 +46,9 @@ class GoogleAuthClient {
     }
   }
 
-  /// Opens the interactive Google account selector and returns a fresh Google
-  /// ID token, or `null` if the user dismissed account selection.
-  static Future<String?> requestIdToken() async {
+  /// Opens the interactive Google account selector and returns identity claims
+  /// plus a fresh ID token, or `null` if the user dismissed account selection.
+  static Future<GoogleAccountAuthResult?> requestAccountAuth() async {
     if (kIsWeb) {
       throw const ApiException(
         message: 'Google Sign-In is only supported on Android/iOS mobile apps.',
@@ -62,7 +78,12 @@ class GoogleAuthClient {
               'Unable to retrieve Google ID token. Verify Firebase SHA-1 and OAuth setup.',
         );
       }
-      return idToken;
+      return GoogleAccountAuthResult(
+        idToken: idToken,
+        email: account.email,
+        displayName: account.displayName,
+        photoUrl: account.photoUrl,
+      );
     } on ApiException {
       rethrow;
     } on GoogleSignInException catch (error) {
@@ -76,6 +97,12 @@ class GoogleAuthClient {
         message: 'Google Sign-In failed. Please try again.',
       );
     }
+  }
+
+  /// Convenience wrapper returning only the Google ID token, or `null` on cancel.
+  static Future<String?> requestIdToken() async {
+    final GoogleAccountAuthResult? result = await requestAccountAuth();
+    return result?.idToken;
   }
 
   /// Clears the cached Google Sign-In session on logout.

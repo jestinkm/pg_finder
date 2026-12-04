@@ -5,17 +5,26 @@ import 'package:provider/provider.dart';
 import '../../../core/router/app_routes.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/form_validators.dart';
+import '../../../core/utils/responsive.dart';
+import '../../../core/widgets/app_animations.dart';
 import '../../../core/widgets/app_text_field.dart';
 import '../../../core/widgets/error_banner.dart';
 import '../../../core/widgets/primary_button.dart';
 import '../models/auth_request_models.dart';
+import '../models/auth_response_model.dart';
 import '../models/user_model.dart';
 import '../providers/auth_provider.dart';
 import '../widgets/auth_header.dart';
+import '../widgets/google_account_badge.dart';
 import '../widgets/google_sign_in_button.dart';
 
 class UserRegistrationScreen extends StatefulWidget {
-  const UserRegistrationScreen({super.key});
+  const UserRegistrationScreen({
+    super.key,
+    this.googlePrefill,
+  });
+
+  final GoogleSignUpPrefill? googlePrefill;
 
   @override
   State<UserRegistrationScreen> createState() => _UserRegistrationScreenState();
@@ -43,6 +52,27 @@ class _UserRegistrationScreenState extends State<UserRegistrationScreen> {
   DateTime? _selectedDob;
   String? _selectedGender;
   String? _selectedOccupation;
+  GoogleSignUpPrefill? _googlePrefill;
+
+  @override
+  void initState() {
+    super.initState();
+    final GoogleSignUpPrefill? prefill = widget.googlePrefill;
+    if (prefill != null) {
+      _applyGooglePrefill(prefill);
+    }
+  }
+
+  void _applyGooglePrefill(GoogleSignUpPrefill prefill) {
+    _googlePrefill = prefill;
+    if ((prefill.name ?? '').trim().isNotEmpty) {
+      _nameController.text = prefill.name!.trim();
+    }
+    if (prefill.email.trim().isNotEmpty) {
+      _emailController.text = prefill.email.trim();
+    }
+    _passwordController.clear();
+  }
 
   @override
   void dispose() {
@@ -80,9 +110,29 @@ class _UserRegistrationScreenState extends State<UserRegistrationScreen> {
     }
   }
 
+  Future<void> _handleGoogleRegister() async {
+    final AuthProvider authProvider = context.read<AuthProvider>();
+    if (authProvider.isLoading || authProvider.isGoogleLoading) return;
+    authProvider.clearErrors();
+
+    final GoogleSignUpPrefill? prefill =
+        await authProvider.selectGoogleAccountForSignUp();
+    if (!mounted || prefill == null) return;
+
+    setState(() {
+      _applyGooglePrefill(prefill);
+    });
+  }
+
+  void _clearGooglePrefill() {
+    setState(() {
+      _googlePrefill = null;
+    });
+  }
+
   Future<void> _handleRegister() async {
     final AuthProvider authProvider = context.read<AuthProvider>();
-    if (authProvider.isLoading) return;
+    if (authProvider.isLoading || authProvider.isGoogleLoading) return;
     authProvider.clearErrors();
 
     if (!_formKey.currentState!.validate()) {
@@ -111,7 +161,8 @@ class _UserRegistrationScreenState extends State<UserRegistrationScreen> {
         name: _nameController.text,
         dateOfBirth: _selectedDob,
         email: _emailController.text,
-        password: _passwordController.text,
+        password: _googlePrefill == null ? _passwordController.text : null,
+        googleIdToken: _googlePrefill?.idToken,
         address: _addressController.text,
         phone: _phoneController.text,
         gender: _selectedGender,
@@ -129,318 +180,441 @@ class _UserRegistrationScreenState extends State<UserRegistrationScreen> {
     context.go(AppRoutes.homeRouteForRole(authProvider.user!.role));
   }
 
-  Future<void> _handleGoogleRegister() async {
-    final AuthProvider authProvider = context.read<AuthProvider>();
-    if (authProvider.isLoading) return;
-    authProvider.clearErrors();
-
-    final bool success = await authProvider.signInWithGoogle();
-    if (!mounted || !success) return;
-
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Account connected with Google')),
-    );
-    context.go(AppRoutes.homeRouteForRole(authProvider.user!.role));
-  }
-
   @override
   Widget build(BuildContext context) {
     final AuthProvider authProvider = context.watch<AuthProvider>();
+    final bool isGoogleLinked = _googlePrefill != null;
 
     return Scaffold(
       appBar: AppBar(),
       body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 520),
-              child: Form(
-                key: _formKey,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: <Widget>[
-                    const AuthHeader(
-                      badgeText: 'PG Seeker Account',
-                      title: 'Create User Account',
-                      subtitle:
-                          'Tell us a bit about yourself to find the right PG.',
-                    ),
-                    const SizedBox(height: 24),
-                    if (authProvider.errorMessage != null) ...<Widget>[
-                      ErrorBanner(message: authProvider.errorMessage!),
-                      const SizedBox(height: 18),
-                    ],
-                    GoogleSignInButton(
-                      label: 'Sign up with Google',
-                      isLoading: authProvider.isGoogleLoading,
-                      isDisabled: authProvider.isLoading &&
-                          !authProvider.isGoogleLoading,
-                      onPressed: _handleGoogleRegister,
-                    ),
-                    const SizedBox(height: 18),
-                    Row(
+        child: LayoutBuilder(
+          builder: (BuildContext context, BoxConstraints constraints) {
+            final double horizontalPad =
+                Responsive.authHorizontalPadding(constraints.maxWidth);
+            final bool isCompact = Responsive.isCompact(constraints.maxWidth);
+
+            return SingleChildScrollView(
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+              padding: EdgeInsets.symmetric(
+                horizontal: horizontalPad,
+                vertical: 12,
+              ),
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 560),
+                  child: Form(
+                    key: _formKey,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: <Widget>[
-                        const Expanded(child: Divider()),
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 12),
-                          child: Text(
-                            'OR REGISTER WITH EMAIL',
-                            style: Theme.of(context)
-                                .textTheme
-                                .labelSmall
-                                ?.copyWith(color: AppTheme.textSecondary),
-                          ),
+                        const AuthHeader(
+                          badgeText: 'PG Seeker Account',
+                          title: 'Create User Account',
+                          subtitle:
+                              'Fill in your profile details to discover personalized PG stays.',
                         ),
-                        const Expanded(child: Divider()),
-                      ],
-                    ),
-                    const SizedBox(height: 18),
-                    AppTextField(
-                      controller: _nameController,
-                      label: 'Full Name',
-                      hintText: 'e.g. Rohan Verma',
-                      prefixIcon: Icons.person_outline_rounded,
-                      textInputAction: TextInputAction.next,
-                      validator: FormValidators.fullName,
-                      serverErrorText: authProvider.fieldError('name'),
-                    ),
-                    const SizedBox(height: 16),
-                    AppTextField(
-                      controller: _dobController,
-                      label: 'Date of Birth',
-                      hintText: 'YYYY-MM-DD',
-                      prefixIcon: Icons.cake_outlined,
-                      readOnly: true,
-                      onTap: _pickDateOfBirth,
-                      validator: (String? value) =>
-                          FormValidators.requiredField(value, 'Date of birth'),
-                      serverErrorText: authProvider.fieldError('dateOfBirth'),
-                    ),
-                    const SizedBox(height: 16),
-                    AppTextField(
-                      controller: _emailController,
-                      label: 'Email',
-                      hintText: 'you@example.com',
-                      prefixIcon: Icons.email_outlined,
-                      keyboardType: TextInputType.emailAddress,
-                      textInputAction: TextInputAction.next,
-                      validator: FormValidators.email,
-                      serverErrorText: authProvider.fieldError('email'),
-                    ),
-                    const SizedBox(height: 16),
-                    AppTextField(
-                      controller: _passwordController,
-                      label: 'Password',
-                      hintText: 'Min 8 chars, upper, lower, number, special',
-                      prefixIcon: Icons.lock_outline_rounded,
-                      isPassword: true,
-                      textInputAction: TextInputAction.next,
-                      validator: FormValidators.strongPassword,
-                      serverErrorText: authProvider.fieldError('password'),
-                    ),
-                    const SizedBox(height: 16),
-                    AppTextField(
-                      controller: _phoneController,
-                      label: 'Phone Number',
-                      hintText: '10-digit Indian mobile number',
-                      prefixIcon: Icons.phone_outlined,
-                      keyboardType: TextInputType.phone,
-                      textInputAction: TextInputAction.next,
-                      validator: FormValidators.indianPhone,
-                      serverErrorText: authProvider.fieldError('phone'),
-                    ),
-                    const SizedBox(height: 16),
-                    AppTextField(
-                      controller: _addressController,
-                      label: 'Address',
-                      hintText: 'Current city or residential address',
-                      prefixIcon: Icons.location_on_outlined,
-                      textInputAction: TextInputAction.next,
-                      maxLines: 2,
-                      validator: (String? value) =>
-                          FormValidators.requiredField(value, 'Address'),
-                      serverErrorText: authProvider.fieldError('address'),
-                    ),
-                    const SizedBox(height: 16),
-                    DropdownButtonFormField<String>(
-                      value: _selectedGender,
-                      decoration: InputDecoration(
-                        labelText: 'Gender',
-                        prefixIcon: const Icon(Icons.wc_outlined, size: 20),
-                        errorText: authProvider.fieldError('gender'),
-                      ),
-                      items: const <DropdownMenuItem<String>>[
-                        DropdownMenuItem<String>(
-                          value: 'male',
-                          child: Text('Male'),
-                        ),
-                        DropdownMenuItem<String>(
-                          value: 'female',
-                          child: Text('Female'),
-                        ),
-                        DropdownMenuItem<String>(
-                          value: 'other',
-                          child: Text('Other'),
-                        ),
-                      ],
-                      onChanged: (String? value) {
-                        setState(() {
-                          _selectedGender = value;
-                        });
-                      },
-                      validator: (String? value) =>
-                          FormValidators.requiredField(value, 'Gender'),
-                    ),
-                    const SizedBox(height: 16),
-                    DropdownButtonFormField<String>(
-                      value: _selectedOccupation,
-                      decoration: InputDecoration(
-                        labelText: 'Occupation',
-                        prefixIcon: const Icon(Icons.work_outline_rounded, size: 20),
-                        errorText: authProvider.fieldError('occupation'),
-                      ),
-                      items: const <DropdownMenuItem<String>>[
-                        DropdownMenuItem<String>(
-                          value: 'studying',
-                          child: Text('Studying'),
-                        ),
-                        DropdownMenuItem<String>(
-                          value: 'employee',
-                          child: Text('Employee'),
-                        ),
-                      ],
-                      onChanged: (String? value) {
-                        setState(() {
-                          _selectedOccupation = value;
-                        });
-                      },
-                      validator: (String? value) =>
-                          FormValidators.requiredField(value, 'Occupation'),
-                    ),
-                    if (_selectedOccupation == 'studying') ...<Widget>[
-                      const SizedBox(height: 20),
-                      _SectionCard(
-                        title: 'Education Details',
-                        children: <Widget>[
-                          AppTextField(
-                            controller: _institutionController,
-                            label: 'College / School Name',
-                            hintText: 'e.g. RV College of Engineering',
-                            prefixIcon: Icons.school_outlined,
-                            textInputAction: TextInputAction.next,
-                            validator: (String? value) =>
-                                FormValidators.requiredField(
-                              value,
-                              'College/school name',
+                        SizedBox(height: isCompact ? 18 : 22),
+                        if (authProvider.errorMessage != null) ...<Widget>[
+                          FadeSlideEntrance(
+                            child: ErrorBanner(
+                              message: authProvider.errorMessage!,
                             ),
-                            serverErrorText: authProvider
-                                .fieldError('educationDetails.institutionName'),
                           ),
-                          const SizedBox(height: 14),
-                          AppTextField(
-                            controller: _courseController,
-                            label: 'Course / Degree',
-                            hintText: 'e.g. B.E. Computer Science',
-                            prefixIcon: Icons.menu_book_outlined,
-                            textInputAction: TextInputAction.next,
-                            validator: (String? value) =>
-                                FormValidators.requiredField(
-                              value,
-                              'Course/degree',
-                            ),
-                            serverErrorText:
-                                authProvider.fieldError('educationDetails.course'),
-                          ),
-                          const SizedBox(height: 14),
-                          AppTextField(
-                            controller: _yearOfStudyController,
-                            label: 'Year of Study',
-                            hintText: 'e.g. 3rd Year',
-                            prefixIcon: Icons.calendar_today_outlined,
-                            textInputAction: TextInputAction.done,
-                            validator: (String? value) =>
-                                FormValidators.requiredField(
-                              value,
-                              'Year of study',
-                            ),
-                            serverErrorText: authProvider
-                                .fieldError('educationDetails.yearOfStudy'),
-                          ),
+                          const SizedBox(height: 16),
                         ],
-                      ),
-                    ],
-                    if (_selectedOccupation == 'employee') ...<Widget>[
-                      const SizedBox(height: 20),
-                      _SectionCard(
-                        title: 'Employment Details',
-                        children: <Widget>[
-                          AppTextField(
-                            controller: _companyNameController,
-                            label: 'Company Name',
-                            hintText: 'e.g. Infosys Ltd',
-                            prefixIcon: Icons.business_outlined,
-                            textInputAction: TextInputAction.next,
-                            validator: (String? value) =>
-                                FormValidators.requiredField(
-                              value,
-                              'Company name',
+                        FadeSlideEntrance(
+                          delay: const Duration(milliseconds: 50),
+                          child: AuthFormCard(
+                            padding: EdgeInsets.all(isCompact ? 16 : 20),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: <Widget>[
+                                AnimatedSwitcher(
+                                  duration: const Duration(milliseconds: 220),
+                                  child: isGoogleLinked
+                                      ? GoogleAccountBadge(
+                                          key: const ValueKey<String>(
+                                            'google_connected',
+                                          ),
+                                          name: _googlePrefill?.name,
+                                          email: _googlePrefill!.email,
+                                          photoUrl: _googlePrefill?.photoUrl,
+                                          isDisabled: authProvider.isLoading,
+                                          onSwitchAccount:
+                                              _handleGoogleRegister,
+                                          onDisconnect: _clearGooglePrefill,
+                                        )
+                                      : Column(
+                                          key: const ValueKey<String>(
+                                            'google_button',
+                                          ),
+                                          children: <Widget>[
+                                            GoogleSignInButton(
+                                              label: 'Continue with Google',
+                                              isLoading:
+                                                  authProvider.isGoogleLoading,
+                                              isDisabled: authProvider.isLoading,
+                                              onPressed: _handleGoogleRegister,
+                                            ),
+                                            const SizedBox(height: 18),
+                                            const AuthDivider(
+                                              label: 'OR REGISTER WITH EMAIL',
+                                            ),
+                                          ],
+                                        ),
+                                ),
+                                const SizedBox(height: 18),
+                                AppTextField(
+                                  controller: _nameController,
+                                  label: 'Full Name',
+                                  hintText: 'e.g. Rohan Verma',
+                                  prefixIcon: Icons.person_outline_rounded,
+                                  textInputAction: TextInputAction.next,
+                                  validator: FormValidators.fullName,
+                                  serverErrorText:
+                                      authProvider.fieldError('name'),
+                                ),
+                                const SizedBox(height: 14),
+                                AppTextField(
+                                  controller: _dobController,
+                                  label: 'Date of Birth',
+                                  hintText: 'YYYY-MM-DD',
+                                  prefixIcon: Icons.cake_outlined,
+                                  readOnly: true,
+                                  onTap: _pickDateOfBirth,
+                                  validator: (String? value) =>
+                                      FormValidators.requiredField(
+                                    value,
+                                    'Date of birth',
+                                  ),
+                                  serverErrorText:
+                                      authProvider.fieldError('dateOfBirth'),
+                                ),
+                                const SizedBox(height: 14),
+                                AppTextField(
+                                  controller: _emailController,
+                                  label: 'Email',
+                                  hintText: 'you@example.com',
+                                  prefixIcon: Icons.email_outlined,
+                                  readOnly: isGoogleLinked,
+                                  suffixWidget: isGoogleLinked
+                                      ? const Icon(
+                                          Icons.verified_rounded,
+                                          color: AppTheme.teal,
+                                          size: 20,
+                                        )
+                                      : null,
+                                  keyboardType: TextInputType.emailAddress,
+                                  textInputAction: TextInputAction.next,
+                                  validator: FormValidators.email,
+                                  serverErrorText:
+                                      authProvider.fieldError('email'),
+                                ),
+                                AnimatedSize(
+                                  duration: const Duration(milliseconds: 220),
+                                  curve: Curves.easeOutCubic,
+                                  child: isGoogleLinked
+                                      ? const SizedBox.shrink()
+                                      : Padding(
+                                          padding:
+                                              const EdgeInsets.only(top: 14),
+                                          child: AppTextField(
+                                            controller: _passwordController,
+                                            label: 'Password',
+                                            hintText:
+                                                'Min 8 chars, upper, lower, number, special',
+                                            prefixIcon:
+                                                Icons.lock_outline_rounded,
+                                            isPassword: true,
+                                            textInputAction:
+                                                TextInputAction.next,
+                                            validator:
+                                                FormValidators.strongPassword,
+                                            serverErrorText: authProvider
+                                                .fieldError('password'),
+                                          ),
+                                        ),
+                                ),
+                                const SizedBox(height: 14),
+                                AppTextField(
+                                  controller: _phoneController,
+                                  label: 'Phone Number',
+                                  hintText: '10-digit Indian mobile number',
+                                  prefixIcon: Icons.phone_outlined,
+                                  keyboardType: TextInputType.phone,
+                                  textInputAction: TextInputAction.next,
+                                  validator: FormValidators.indianPhone,
+                                  serverErrorText:
+                                      authProvider.fieldError('phone'),
+                                ),
+                                const SizedBox(height: 14),
+                                AppTextField(
+                                  controller: _addressController,
+                                  label: 'Address',
+                                  hintText:
+                                      'Current city or residential address',
+                                  prefixIcon: Icons.location_on_outlined,
+                                  textInputAction: TextInputAction.next,
+                                  maxLines: 2,
+                                  validator: (String? value) =>
+                                      FormValidators.requiredField(
+                                    value,
+                                    'Address',
+                                  ),
+                                  serverErrorText:
+                                      authProvider.fieldError('address'),
+                                ),
+                                const SizedBox(height: 14),
+                                DropdownButtonFormField<String>(
+                                  value: _selectedGender,
+                                  isExpanded: true,
+                                  decoration: InputDecoration(
+                                    labelText: 'Gender',
+                                    prefixIcon: const Icon(
+                                      Icons.wc_outlined,
+                                      size: 20,
+                                    ),
+                                    errorText:
+                                        authProvider.fieldError('gender'),
+                                  ),
+                                  items: const <DropdownMenuItem<String>>[
+                                    DropdownMenuItem<String>(
+                                      value: 'male',
+                                      child: Text('Male'),
+                                    ),
+                                    DropdownMenuItem<String>(
+                                      value: 'female',
+                                      child: Text('Female'),
+                                    ),
+                                    DropdownMenuItem<String>(
+                                      value: 'other',
+                                      child: Text('Other'),
+                                    ),
+                                  ],
+                                  onChanged: (String? value) {
+                                    setState(() {
+                                      _selectedGender = value;
+                                    });
+                                  },
+                                  validator: (String? value) =>
+                                      FormValidators.requiredField(
+                                    value,
+                                    'Gender',
+                                  ),
+                                ),
+                                const SizedBox(height: 14),
+                                DropdownButtonFormField<String>(
+                                  value: _selectedOccupation,
+                                  isExpanded: true,
+                                  decoration: InputDecoration(
+                                    labelText: 'Occupation',
+                                    prefixIcon: const Icon(
+                                      Icons.work_outline_rounded,
+                                      size: 20,
+                                    ),
+                                    errorText:
+                                        authProvider.fieldError('occupation'),
+                                  ),
+                                  items: const <DropdownMenuItem<String>>[
+                                    DropdownMenuItem<String>(
+                                      value: 'studying',
+                                      child: Text('Studying'),
+                                    ),
+                                    DropdownMenuItem<String>(
+                                      value: 'employee',
+                                      child: Text('Employee'),
+                                    ),
+                                  ],
+                                  onChanged: (String? value) {
+                                    setState(() {
+                                      _selectedOccupation = value;
+                                    });
+                                  },
+                                  validator: (String? value) =>
+                                      FormValidators.requiredField(
+                                    value,
+                                    'Occupation',
+                                  ),
+                                ),
+                                AnimatedSize(
+                                  duration: const Duration(milliseconds: 240),
+                                  curve: Curves.easeOutCubic,
+                                  child: _selectedOccupation == 'studying'
+                                      ? Padding(
+                                          padding:
+                                              const EdgeInsets.only(top: 18),
+                                          child: _SectionCard(
+                                            title: 'Education Details',
+                                            children: <Widget>[
+                                              AppTextField(
+                                                controller:
+                                                    _institutionController,
+                                                label: 'College / School Name',
+                                                hintText:
+                                                    'e.g. RV College of Engineering',
+                                                prefixIcon:
+                                                    Icons.school_outlined,
+                                                textInputAction:
+                                                    TextInputAction.next,
+                                                validator: (String? value) =>
+                                                    FormValidators
+                                                        .requiredField(
+                                                  value,
+                                                  'College/school name',
+                                                ),
+                                                serverErrorText: authProvider
+                                                    .fieldError(
+                                                  'educationDetails.institutionName',
+                                                ),
+                                              ),
+                                              const SizedBox(height: 14),
+                                              AppTextField(
+                                                controller: _courseController,
+                                                label: 'Course / Degree',
+                                                hintText:
+                                                    'e.g. B.E. Computer Science',
+                                                prefixIcon:
+                                                    Icons.menu_book_outlined,
+                                                textInputAction:
+                                                    TextInputAction.next,
+                                                validator: (String? value) =>
+                                                    FormValidators
+                                                        .requiredField(
+                                                  value,
+                                                  'Course/degree',
+                                                ),
+                                                serverErrorText:
+                                                    authProvider.fieldError(
+                                                  'educationDetails.course',
+                                                ),
+                                              ),
+                                              const SizedBox(height: 14),
+                                              AppTextField(
+                                                controller:
+                                                    _yearOfStudyController,
+                                                label: 'Year of Study',
+                                                hintText: 'e.g. 3rd Year',
+                                                prefixIcon: Icons
+                                                    .calendar_today_outlined,
+                                                textInputAction:
+                                                    TextInputAction.done,
+                                                validator: (String? value) =>
+                                                    FormValidators
+                                                        .requiredField(
+                                                  value,
+                                                  'Year of study',
+                                                ),
+                                                serverErrorText:
+                                                    authProvider.fieldError(
+                                                  'educationDetails.yearOfStudy',
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        )
+                                      : _selectedOccupation == 'employee'
+                                          ? Padding(
+                                              padding: const EdgeInsets.only(
+                                                top: 18,
+                                              ),
+                                              child: _SectionCard(
+                                                title: 'Employment Details',
+                                                children: <Widget>[
+                                                  AppTextField(
+                                                    controller:
+                                                        _companyNameController,
+                                                    label: 'Company Name',
+                                                    hintText:
+                                                        'e.g. Infosys Ltd',
+                                                    prefixIcon: Icons
+                                                        .business_outlined,
+                                                    textInputAction:
+                                                        TextInputAction.next,
+                                                    validator:
+                                                        (String? value) =>
+                                                            FormValidators
+                                                                .requiredField(
+                                                      value,
+                                                      'Company name',
+                                                    ),
+                                                    serverErrorText:
+                                                        authProvider.fieldError(
+                                                      'employmentDetails.companyName',
+                                                    ),
+                                                  ),
+                                                  const SizedBox(height: 14),
+                                                  AppTextField(
+                                                    controller:
+                                                        _experienceController,
+                                                    label:
+                                                        'Years of Experience',
+                                                    hintText: 'e.g. 2',
+                                                    prefixIcon:
+                                                        Icons.timeline_outlined,
+                                                    keyboardType:
+                                                        const TextInputType
+                                                            .numberWithOptions(
+                                                      decimal: true,
+                                                    ),
+                                                    textInputAction:
+                                                        TextInputAction.done,
+                                                    validator: FormValidators
+                                                        .experienceYears,
+                                                    serverErrorText:
+                                                        authProvider.fieldError(
+                                                      'employmentDetails.experience',
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            )
+                                          : const SizedBox.shrink(),
+                                ),
+                                const SizedBox(height: 24),
+                                PrimaryButton(
+                                  label: 'Create User Account',
+                                  isLoading: authProvider.isLoading &&
+                                      !authProvider.isGoogleLoading,
+                                  onPressed: authProvider.isGoogleLoading
+                                      ? null
+                                      : _handleRegister,
+                                ),
+                              ],
                             ),
-                            serverErrorText: authProvider
-                                .fieldError('employmentDetails.companyName'),
-                          ),
-                          const SizedBox(height: 14),
-                          AppTextField(
-                            controller: _experienceController,
-                            label: 'Years of Experience',
-                            hintText: 'e.g. 2',
-                            prefixIcon: Icons.timeline_outlined,
-                            keyboardType: const TextInputType.numberWithOptions(
-                              decimal: true,
-                            ),
-                            textInputAction: TextInputAction.done,
-                            validator: FormValidators.experienceYears,
-                            serverErrorText: authProvider
-                                .fieldError('employmentDetails.experience'),
-                          ),
-                        ],
-                      ),
-                    ],
-                    const SizedBox(height: 28),
-                    PrimaryButton(
-                      label: 'Create User Account',
-                      isLoading: authProvider.isLoading &&
-                          !authProvider.isGoogleLoading,
-                      onPressed: authProvider.isGoogleLoading
-                          ? null
-                          : _handleRegister,
-                    ),
-                    const SizedBox(height: 16),
-                    Wrap(
-                      alignment: WrapAlignment.center,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: <Widget>[
-                        Text(
-                          'Already have an account?',
-                          style: Theme.of(context).textTheme.bodyMedium,
-                        ),
-                        TextButton(
-                          onPressed: authProvider.isLoading
-                              ? null
-                              : () => context.go(AppRoutes.login),
-                          child: const Text(
-                            'Login',
-                            style: TextStyle(fontWeight: FontWeight.w600),
                           ),
                         ),
+                        const SizedBox(height: 16),
+                        FadeSlideEntrance(
+                          delay: const Duration(milliseconds: 110),
+                          child: Wrap(
+                            alignment: WrapAlignment.center,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: <Widget>[
+                              Text(
+                                'Already have an account?',
+                                style: Theme.of(context).textTheme.bodyMedium,
+                              ),
+                              TextButton(
+                                onPressed: authProvider.isLoading
+                                    ? null
+                                    : () => context.go(AppRoutes.login),
+                                child: const Text(
+                                  'Login',
+                                  style: TextStyle(fontWeight: FontWeight.w600),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 16),
                       ],
                     ),
-                    const SizedBox(height: 16),
-                  ],
+                  ),
                 ),
               ),
-            ),
-          ),
+            );
+          },
         ),
       ),
     );
@@ -483,4 +657,3 @@ class _SectionCard extends StatelessWidget {
     );
   }
 }
-

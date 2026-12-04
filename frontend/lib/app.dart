@@ -14,6 +14,11 @@ import 'core/theme/app_theme.dart';
 import 'features/auth/models/user_model.dart';
 import 'features/auth/providers/auth_provider.dart';
 import 'features/auth/services/token_storage_service.dart';
+import 'features/bookings/providers/booking_provider.dart';
+import 'features/bookings/services/booking_service.dart';
+import 'features/chat/providers/chat_provider.dart';
+import 'features/chat/services/chat_service.dart';
+import 'features/chat/services/chat_socket_service.dart';
 import 'features/notifications/providers/notification_provider.dart';
 import 'features/notifications/services/notification_service.dart';
 import 'features/owner_dashboard/providers/owner_pg_provider.dart';
@@ -39,6 +44,9 @@ class PgFinderApp extends StatefulWidget {
     this.pgMapService,
     this.locationService,
     this.notificationService,
+    this.bookingService,
+    this.chatService,
+    this.chatSocketService,
   });
 
   final ApiClient? apiClient;
@@ -50,6 +58,9 @@ class PgFinderApp extends StatefulWidget {
   final PgMapService? pgMapService;
   final LocationService? locationService;
   final NotificationService? notificationService;
+  final BookingService? bookingService;
+  final ChatService? chatService;
+  final ChatSocketService? chatSocketService;
 
   @override
   State<PgFinderApp> createState() => _PgFinderAppState();
@@ -68,6 +79,8 @@ class _PgFinderAppState extends State<PgFinderApp> {
   late final OwnerPgProvider _ownerPgProvider;
   late final PgMapProvider _pgMapProvider;
   late final NotificationProvider _notificationProvider;
+  late final BookingProvider _bookingProvider;
+  late final ChatProvider _chatProvider;
   late final AppRouter _appRouter;
   StreamSubscription<Uri?>? _widgetClickSub;
   String? _pendingNotificationRoute;
@@ -108,6 +121,13 @@ class _PgFinderAppState extends State<PgFinderApp> {
       pgMapService: widget.pgMapService ?? PgMapService(_apiClient),
       locationService: widget.locationService,
     );
+    _bookingProvider = BookingProvider(
+      bookingService: widget.bookingService ?? BookingService(_apiClient),
+    );
+    _chatProvider = ChatProvider(
+      chatService: widget.chatService ?? ChatService(_apiClient),
+      socketService: widget.chatSocketService,
+    );
     _appRouter = AppRouter(_authProvider);
 
     _authProvider.addListener(_onAuthChanged);
@@ -140,12 +160,36 @@ class _PgFinderAppState extends State<PgFinderApp> {
         userId: user.id,
         onOpenPg: (String pgId) =>
             _navigateFromNotification(AppRoutes.pgDetailsPath(pgId)),
+        onOpenOwnerBookings: () =>
+            _navigateFromNotification(AppRoutes.ownerBookings),
+        onOpenMyBookings: () => _navigateFromNotification(AppRoutes.myBookings),
+        onOpenChat: (String conversationId) => _navigateFromNotification(
+          AppRoutes.chatThreadPath(conversationId),
+        ),
         onOpenNotifications: () =>
             _navigateFromNotification(AppRoutes.notifications),
+        shouldSuppressForegroundNotification: (Map<String, dynamic> data) {
+          final String? type = data['type']?.toString();
+          final String? conversationId = data['conversationId']?.toString();
+          return type == 'chat_message' &&
+              conversationId != null &&
+              conversationId.isNotEmpty &&
+              _chatProvider.activeConversationId == conversationId;
+        },
+      );
+      _bookingProvider.initForUser(user);
+      final bool enableRealtimeSocket =
+          widget.chatSocketService != null || widget.apiClient == null;
+      _chatProvider.initForUser(
+        userId: user.id,
+        tokenProvider: _tokenStorageService.getToken,
+        enableSocket: enableRealtimeSocket,
       );
     } else {
       _pendingNotificationRoute = null;
       _notificationProvider.reset();
+      _bookingProvider.reset();
+      _chatProvider.reset();
     }
   }
 
@@ -196,6 +240,8 @@ class _PgFinderAppState extends State<PgFinderApp> {
     _favouriteProvider.dispose();
     _ownerPgProvider.dispose();
     _pgMapProvider.dispose();
+    _bookingProvider.dispose();
+    _chatProvider.dispose();
     _notificationProvider.dispose();
     _notificationService.dispose();
     super.dispose();
@@ -214,6 +260,12 @@ class _PgFinderAppState extends State<PgFinderApp> {
         ChangeNotifierProvider<PgMapProvider>.value(value: _pgMapProvider),
         ChangeNotifierProvider<NotificationProvider>.value(
           value: _notificationProvider,
+        ),
+        ChangeNotifierProvider<BookingProvider>.value(
+          value: _bookingProvider,
+        ),
+        ChangeNotifierProvider<ChatProvider>.value(
+          value: _chatProvider,
         ),
       ],
       child: MaterialApp.router(

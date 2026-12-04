@@ -4,9 +4,13 @@ import 'package:provider/provider.dart';
 
 import '../../../core/router/app_routes.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/utils/responsive.dart';
+import '../../../core/widgets/app_animations.dart';
 import '../../../core/widgets/error_banner.dart';
 import '../../auth/models/user_model.dart';
 import '../../auth/providers/auth_provider.dart';
+import '../../bookings/providers/booking_provider.dart';
+import '../../chat/providers/chat_provider.dart';
 import '../../notifications/providers/notification_provider.dart';
 import '../../pg_map/providers/pg_map_provider.dart';
 import '../providers/favourite_provider.dart';
@@ -104,6 +108,12 @@ class UserProfileScreen extends StatelessWidget {
     favProvider.reset();
     mapProvider.reset();
     notificationProvider.reset();
+    try {
+      if (context.mounted) {
+        context.read<BookingProvider>().reset();
+        context.read<ChatProvider>().reset();
+      }
+    } catch (_) {}
 
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -121,262 +131,362 @@ class UserProfileScreen extends StatelessWidget {
     final UserModel? user = authProvider.user;
 
     return SafeArea(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.all(20),
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 500),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: <Widget>[
-                Row(
+      child: LayoutBuilder(
+        builder: (BuildContext context, BoxConstraints constraints) {
+          final double horizontalPad =
+              Responsive.horizontalPadding(constraints.maxWidth);
+          final bool isCompact = Responsive.isCompact(constraints.maxWidth);
+
+          return SingleChildScrollView(
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            padding: EdgeInsets.symmetric(
+              horizontal: horizontalPad,
+              vertical: 16,
+            ),
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 560),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: <Widget>[
-                    Expanded(
-                      child: Text(
-                        'Profile',
-                        style: Theme.of(context)
-                            .textTheme
-                            .headlineMedium
-                            ?.copyWith(fontSize: 24),
+                    Row(
+                      children: <Widget>[
+                        Expanded(
+                          child: Text(
+                            'Profile',
+                            style: Theme.of(context)
+                                .textTheme
+                                .headlineMedium
+                                ?.copyWith(fontSize: isCompact ? 22 : 24),
+                          ),
+                        ),
+                        if (user != null)
+                          IconButton(
+                            tooltip: 'Edit Profile',
+                            onPressed: () => _openEditProfile(context, user),
+                            icon: const Icon(Icons.edit_outlined),
+                          ),
+                        IconButton(
+                          tooltip: 'Sync Profile',
+                          onPressed: authProvider.isRefreshingProfile
+                              ? null
+                              : () => _handleRefresh(context),
+                          icon: authProvider.isRefreshingProfile
+                              ? const SizedBox(
+                                  width: 20,
+                                  height: 20,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2.2,
+                                  ),
+                                )
+                              : const Icon(Icons.refresh_rounded),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 16),
+                    if (authProvider.errorMessage != null) ...<Widget>[
+                      ErrorBanner(message: authProvider.errorMessage!),
+                      const SizedBox(height: 16),
+                    ],
+                    FadeSlideEntrance(
+                      child: Card(
+                        child: Padding(
+                          padding: EdgeInsets.all(isCompact ? 16 : 22),
+                          child: Column(
+                            children: <Widget>[
+                              CircleAvatar(
+                                radius: 36,
+                                backgroundColor: AppTheme.softTeal,
+                                child: user?.profilePicture != null &&
+                                        user!.profilePicture!.isNotEmpty
+                                    ? ClipOval(
+                                        child: Image.network(
+                                          user.profilePicture!,
+                                          width: 72,
+                                          height: 72,
+                                          fit: BoxFit.cover,
+                                          errorBuilder: (_, __, ___) =>
+                                              const Icon(
+                                            Icons.person_rounded,
+                                            size: 38,
+                                            color: AppTheme.teal,
+                                          ),
+                                        ),
+                                      )
+                                    : const Icon(
+                                        Icons.person_rounded,
+                                        size: 38,
+                                        color: AppTheme.teal,
+                                      ),
+                              ),
+                              const SizedBox(height: 14),
+                              Text(
+                                user?.name ?? '',
+                                style: Theme.of(context).textTheme.titleLarge,
+                                textAlign: TextAlign.center,
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                user?.email ?? '',
+                                style: Theme.of(context).textTheme.bodyMedium,
+                                textAlign: TextAlign.center,
+                              ),
+                              const SizedBox(height: 10),
+                              Chip(
+                                label: Text(
+                                  user?.role.displayName ?? 'User',
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w600,
+                                    color: AppTheme.deepBlue,
+                                  ),
+                                ),
+                                backgroundColor: AppTheme.softTeal,
+                                side: BorderSide.none,
+                              ),
+                              const Divider(height: 28),
+                              if (user != null) ...<Widget>[
+                                _InfoRow(
+                                  icon: Icons.phone_outlined,
+                                  label: 'Phone',
+                                  value: user.phone.isNotEmpty
+                                      ? user.phone
+                                      : 'Not added yet',
+                                ),
+                                if (user.address != null &&
+                                    user.address!.isNotEmpty)
+                                  _InfoRow(
+                                    icon: Icons.location_on_outlined,
+                                    label: 'Address',
+                                    value: user.address!,
+                                  ),
+                                if (user.gender != null)
+                                  _InfoRow(
+                                    icon: Icons.wc_outlined,
+                                    label: 'Gender',
+                                    value: user.gender!,
+                                  ),
+                                if (user.dateOfBirth != null)
+                                  _InfoRow(
+                                    icon: Icons.cake_outlined,
+                                    label: 'Date of Birth',
+                                    value: _formatDate(user.dateOfBirth!),
+                                  ),
+                                if (user.occupation != null)
+                                  _InfoRow(
+                                    icon: Icons.work_outline_rounded,
+                                    label: 'Occupation',
+                                    value: _formatOccupation(user.occupation!),
+                                  ),
+                                if (user.educationDetails?.institutionName !=
+                                        null &&
+                                    user.educationDetails!.institutionName!
+                                        .isNotEmpty)
+                                  _InfoRow(
+                                    icon: Icons.school_outlined,
+                                    label: 'Institution',
+                                    value:
+                                        user.educationDetails!.institutionName!,
+                                  ),
+                                if (user.educationDetails?.course != null &&
+                                    user.educationDetails!.course!.isNotEmpty)
+                                  _InfoRow(
+                                    icon: Icons.menu_book_outlined,
+                                    label: 'Course',
+                                    value: user.educationDetails!.course!,
+                                  ),
+                                if (user.educationDetails?.yearOfStudy !=
+                                        null &&
+                                    user.educationDetails!.yearOfStudy!
+                                        .isNotEmpty)
+                                  _InfoRow(
+                                    icon: Icons.calendar_today_outlined,
+                                    label: 'Year',
+                                    value: user.educationDetails!.yearOfStudy!,
+                                  ),
+                                if (user.employmentDetails?.companyName !=
+                                        null &&
+                                    user.employmentDetails!.companyName!
+                                        .isNotEmpty)
+                                  _InfoRow(
+                                    icon: Icons.business_outlined,
+                                    label: 'Company',
+                                    value: user.employmentDetails!.companyName!,
+                                  ),
+                                if (user.employmentDetails?.experience != null)
+                                  _InfoRow(
+                                    icon: Icons.timeline_rounded,
+                                    label: 'Experience',
+                                    value:
+                                        '${user.employmentDetails!.experience!.toStringAsFixed(user.employmentDetails!.experience! % 1 == 0 ? 0 : 1)} yrs',
+                                  ),
+                              ],
+                            ],
+                          ),
+                        ),
                       ),
                     ),
-                    if (user != null)
-                      IconButton(
-                        tooltip: 'Edit Profile',
+                    if (user != null) ...<Widget>[
+                      const SizedBox(height: 16),
+                      FadeSlideEntrance(
+                        delay: const Duration(milliseconds: 60),
+                        child: Card(
+                          child: Column(
+                            children: <Widget>[
+                              SwitchListTile(
+                                secondary: Container(
+                                  width: 38,
+                                  height: 38,
+                                  decoration: BoxDecoration(
+                                    color: AppTheme.softTeal,
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  child: const Icon(
+                                    Icons.auto_awesome_rounded,
+                                    color: AppTheme.teal,
+                                  ),
+                                ),
+                                title: const Text(
+                                  'Daily Motivational Quotes',
+                                  style: TextStyle(fontWeight: FontWeight.w600),
+                                ),
+                                subtitle: const Text(
+                                  'Receive a daily quote at 8:00 AM IST',
+                                ),
+                                value: notificationProvider.dailyQuoteEnabled,
+                                onChanged:
+                                    notificationProvider.isUpdatingPreference
+                                        ? null
+                                        : (bool enabled) async {
+                                            final ScaffoldMessengerState
+                                                messenger =
+                                                ScaffoldMessenger.of(context);
+                                            final bool ok =
+                                                await notificationProvider
+                                                    .toggleDailyQuote(enabled);
+                                            if (!context.mounted) return;
+                                            messenger.showSnackBar(
+                                              SnackBar(
+                                                content: Text(
+                                                  ok
+                                                      ? (enabled
+                                                          ? 'Daily motivational quotes enabled'
+                                                          : 'Daily motivational quotes disabled')
+                                                      : (notificationProvider
+                                                              .errorMessage ??
+                                                          'Unable to update quote preference'),
+                                                ),
+                                              ),
+                                            );
+                                          },
+                              ),
+                              const Divider(height: 1),
+                              ListTile(
+                                leading: const Icon(
+                                  Icons.chat_bubble_outline_rounded,
+                                  color: AppTheme.deepBlue,
+                                ),
+                                title: const Text('Messages'),
+                                trailing: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: <Widget>[
+                                    Builder(
+                                      builder: (BuildContext ctx) {
+                                        int unread = 0;
+                                        try {
+                                          unread = ctx
+                                              .watch<ChatProvider>()
+                                              .totalUnreadCount;
+                                        } catch (_) {}
+                                        if (unread <= 0) {
+                                          return const SizedBox.shrink();
+                                        }
+                                        return Container(
+                                          margin:
+                                              const EdgeInsets.only(right: 8),
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 8,
+                                            vertical: 2,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: AppTheme.teal,
+                                            borderRadius:
+                                                BorderRadius.circular(12),
+                                          ),
+                                          child: Text(
+                                            '$unread',
+                                            style: const TextStyle(
+                                              color: Colors.white,
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                          ),
+                                        );
+                                      },
+                                    ),
+                                    const Icon(
+                                      Icons.arrow_forward_ios_rounded,
+                                      size: 16,
+                                    ),
+                                  ],
+                                ),
+                                onTap: () =>
+                                    context.push(AppRoutes.conversations),
+                              ),
+                              const Divider(height: 1),
+                              ListTile(
+                                leading: const Icon(
+                                  Icons.event_note_outlined,
+                                  color: AppTheme.deepBlue,
+                                ),
+                                title: const Text('My Booking Enquiries'),
+                                trailing: const Icon(
+                                  Icons.arrow_forward_ios_rounded,
+                                  size: 16,
+                                ),
+                                onTap: () =>
+                                    context.push(AppRoutes.myBookings),
+                              ),
+                              const Divider(height: 1),
+                              ListTile(
+                                leading: const Icon(
+                                  Icons.notifications_outlined,
+                                  color: AppTheme.deepBlue,
+                                ),
+                                title: const Text('Notification History'),
+                                trailing: const Icon(
+                                  Icons.arrow_forward_ios_rounded,
+                                  size: 16,
+                                ),
+                                onTap: () =>
+                                    context.push(AppRoutes.notifications),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      FilledButton.icon(
                         onPressed: () => _openEditProfile(context, user),
                         icon: const Icon(Icons.edit_outlined),
+                        label: const Text('Edit Profile'),
                       ),
-                    IconButton(
-                      tooltip: 'Sync Profile',
-                      onPressed: authProvider.isRefreshingProfile
-                          ? null
-                          : () => _handleRefresh(context),
-                      icon: authProvider.isRefreshingProfile
-                          ? const SizedBox(
-                              width: 20,
-                              height: 20,
-                              child: CircularProgressIndicator(strokeWidth: 2.2),
-                            )
-                          : const Icon(Icons.refresh_rounded),
+                    ],
+                    const SizedBox(height: 12),
+                    OutlinedButton.icon(
+                      onPressed: () => _handleLogout(context),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: AppTheme.errorColor,
+                        side: const BorderSide(color: AppTheme.errorColor),
+                      ),
+                      icon: const Icon(Icons.logout_rounded),
+                      label: const Text('Logout'),
                     ),
                   ],
                 ),
-                const SizedBox(height: 16),
-                if (authProvider.errorMessage != null) ...<Widget>[
-                  ErrorBanner(message: authProvider.errorMessage!),
-                  const SizedBox(height: 16),
-                ],
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(22),
-                    child: Column(
-                      children: <Widget>[
-                        CircleAvatar(
-                          radius: 36,
-                          backgroundColor: AppTheme.softTeal,
-                          child: user?.profilePicture != null &&
-                                  user!.profilePicture!.isNotEmpty
-                              ? ClipOval(
-                                  child: Image.network(
-                                    user.profilePicture!,
-                                    width: 72,
-                                    height: 72,
-                                    fit: BoxFit.cover,
-                                    errorBuilder: (_, __, ___) => const Icon(
-                                      Icons.person_rounded,
-                                      size: 38,
-                                      color: AppTheme.teal,
-                                    ),
-                                  ),
-                                )
-                              : const Icon(
-                                  Icons.person_rounded,
-                                  size: 38,
-                                  color: AppTheme.teal,
-                                ),
-                        ),
-                        const SizedBox(height: 14),
-                        Text(
-                          user?.name ?? '',
-                          style: Theme.of(context).textTheme.titleLarge,
-                          textAlign: TextAlign.center,
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          user?.email ?? '',
-                          style: Theme.of(context).textTheme.bodyMedium,
-                        ),
-                        const SizedBox(height: 10),
-                        Chip(
-                          label: Text(
-                            user?.role.displayName ?? 'User',
-                            style: const TextStyle(
-                              fontWeight: FontWeight.w600,
-                              color: AppTheme.deepBlue,
-                            ),
-                          ),
-                          backgroundColor: AppTheme.softTeal,
-                          side: BorderSide.none,
-                        ),
-                        const Divider(height: 28),
-                        if (user != null) ...<Widget>[
-                          _InfoRow(
-                            icon: Icons.phone_outlined,
-                            label: 'Phone',
-                            value: user.phone.isNotEmpty
-                                ? user.phone
-                                : 'Not added yet',
-                          ),
-                          if (user.address != null && user.address!.isNotEmpty)
-                            _InfoRow(
-                              icon: Icons.location_on_outlined,
-                              label: 'Address',
-                              value: user.address!,
-                            ),
-                          if (user.gender != null)
-                            _InfoRow(
-                              icon: Icons.wc_outlined,
-                              label: 'Gender',
-                              value: user.gender!,
-                            ),
-                          if (user.dateOfBirth != null)
-                            _InfoRow(
-                              icon: Icons.cake_outlined,
-                              label: 'Date of Birth',
-                              value: _formatDate(user.dateOfBirth!),
-                            ),
-                          if (user.occupation != null)
-                            _InfoRow(
-                              icon: Icons.work_outline_rounded,
-                              label: 'Occupation',
-                              value: _formatOccupation(user.occupation!),
-                            ),
-                          if (user.educationDetails?.institutionName != null &&
-                              user.educationDetails!.institutionName!.isNotEmpty)
-                            _InfoRow(
-                              icon: Icons.school_outlined,
-                              label: 'Institution',
-                              value: user.educationDetails!.institutionName!,
-                            ),
-                          if (user.educationDetails?.course != null &&
-                              user.educationDetails!.course!.isNotEmpty)
-                            _InfoRow(
-                              icon: Icons.menu_book_outlined,
-                              label: 'Course',
-                              value: user.educationDetails!.course!,
-                            ),
-                          if (user.educationDetails?.yearOfStudy != null &&
-                              user.educationDetails!.yearOfStudy!.isNotEmpty)
-                            _InfoRow(
-                              icon: Icons.calendar_today_outlined,
-                              label: 'Year',
-                              value: user.educationDetails!.yearOfStudy!,
-                            ),
-                          if (user.employmentDetails?.companyName != null &&
-                              user.employmentDetails!.companyName!.isNotEmpty)
-                            _InfoRow(
-                              icon: Icons.business_outlined,
-                              label: 'Company',
-                              value: user.employmentDetails!.companyName!,
-                            ),
-                          if (user.employmentDetails?.experience != null)
-                            _InfoRow(
-                              icon: Icons.timeline_rounded,
-                              label: 'Experience',
-                              value:
-                                  '${user.employmentDetails!.experience!.toStringAsFixed(user.employmentDetails!.experience! % 1 == 0 ? 0 : 1)} yrs',
-                            ),
-                        ],
-                      ],
-                    ),
-                  ),
-                ),
-                if (user != null) ...<Widget>[
-                  const SizedBox(height: 16),
-                  Card(
-                    child: Column(
-                      children: <Widget>[
-                        SwitchListTile(
-                          secondary: Container(
-                            width: 38,
-                            height: 38,
-                            decoration: BoxDecoration(
-                              color: AppTheme.softTeal,
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            child: const Icon(
-                              Icons.auto_awesome_rounded,
-                              color: AppTheme.teal,
-                            ),
-                          ),
-                          title: const Text(
-                            'Daily Motivational Quotes',
-                            style: TextStyle(fontWeight: FontWeight.w600),
-                          ),
-                          subtitle: const Text(
-                            'Receive a daily quote at 8:00 AM IST',
-                          ),
-                          value: notificationProvider.dailyQuoteEnabled,
-                          onChanged: notificationProvider.isUpdatingPreference
-                              ? null
-                              : (bool enabled) async {
-                                  final ScaffoldMessengerState messenger =
-                                      ScaffoldMessenger.of(context);
-                                  final bool ok = await notificationProvider
-                                      .toggleDailyQuote(enabled);
-                                  if (!context.mounted) return;
-                                  messenger.showSnackBar(
-                                    SnackBar(
-                                      content: Text(
-                                        ok
-                                            ? (enabled
-                                                ? 'Daily motivational quotes enabled'
-                                                : 'Daily motivational quotes disabled')
-                                            : (notificationProvider
-                                                    .errorMessage ??
-                                                'Unable to update quote preference'),
-                                      ),
-                                    ),
-                                  );
-                                },
-                        ),
-                        const Divider(height: 1),
-                        ListTile(
-                          leading: const Icon(
-                            Icons.notifications_outlined,
-                            color: AppTheme.deepBlue,
-                          ),
-                          title: const Text('Notification History'),
-                          trailing: const Icon(
-                            Icons.arrow_forward_ios_rounded,
-                            size: 16,
-                          ),
-                          onTap: () => context.push(AppRoutes.notifications),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  FilledButton.icon(
-                    onPressed: () => _openEditProfile(context, user),
-                    icon: const Icon(Icons.edit_outlined),
-                    label: const Text('Edit Profile'),
-                  ),
-                ],
-                const SizedBox(height: 12),
-                OutlinedButton.icon(
-                  onPressed: () => _handleLogout(context),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: AppTheme.errorColor,
-                    side: const BorderSide(color: AppTheme.errorColor),
-                  ),
-                  icon: const Icon(Icons.logout_rounded),
-                  label: const Text('Logout'),
-                ),
-              ],
+              ),
             ),
-          ),
-        ),
+          );
+        },
       ),
     );
   }
@@ -709,29 +819,65 @@ class _InfoRow extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          Icon(icon, size: 18, color: AppTheme.textSecondary),
-          const SizedBox(width: 10),
-          SizedBox(
-            width: 92,
-            child: Text(
-              label,
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                    fontWeight: FontWeight.w600,
+      child: LayoutBuilder(
+        builder: (BuildContext context, BoxConstraints box) {
+          if (box.maxWidth < 290) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Row(
+                  children: <Widget>[
+                    Icon(icon, size: 17, color: AppTheme.textSecondary),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        label,
+                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                              fontWeight: FontWeight.w600,
+                            ),
+                      ),
+                    ),
+                  ],
+                ),
+                Padding(
+                  padding: const EdgeInsets.only(left: 25, top: 2),
+                  child: Text(
+                    value,
+                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                          color: AppTheme.textPrimary,
+                        ),
                   ),
-            ),
-          ),
-          Expanded(
-            child: Text(
-              value,
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                    color: AppTheme.textPrimary,
-                  ),
-            ),
-          ),
-        ],
+                ),
+              ],
+            );
+          }
+
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Icon(icon, size: 18, color: AppTheme.textSecondary),
+              const SizedBox(width: 10),
+              ConstrainedBox(
+                constraints: const BoxConstraints(minWidth: 84, maxWidth: 110),
+                child: Text(
+                  label,
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  value,
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                        color: AppTheme.textPrimary,
+                      ),
+                ),
+              ),
+            ],
+          );
+        },
       ),
     );
   }

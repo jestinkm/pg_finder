@@ -12,21 +12,6 @@ if (file("google-services.json").exists()) {
     apply(plugin = "com.google.gms.google-services")
 }
 
-val mapsSecrets = Properties().apply {
-    val secretsFile = rootProject.file("secrets.properties")
-    val localPropertiesFile = rootProject.file("local.properties")
-    if (secretsFile.exists()) {
-        secretsFile.inputStream().use { load(it) }
-    } else if (localPropertiesFile.exists()) {
-        localPropertiesFile.inputStream().use { load(it) }
-    }
-}
-
-val mapsApiKey: String =
-    mapsSecrets.getProperty("MAPS_API_KEY")
-        ?: System.getenv("MAPS_API_KEY")
-        ?: ""
-
 val keystoreProperties = Properties()
 val keystorePropertiesFile = rootProject.file("key.properties")
 if (keystorePropertiesFile.exists()) {
@@ -57,7 +42,6 @@ android {
         versionCode = flutter.versionCode
         versionName = flutter.versionName
         multiDexEnabled = true
-        manifestPlaceholders["MAPS_API_KEY"] = mapsApiKey
     }
 
     signingConfigs {

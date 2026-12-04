@@ -9,12 +9,14 @@ class AppTextField extends StatefulWidget {
     required this.label,
     this.hintText,
     this.prefixIcon,
+    this.suffixWidget,
     this.keyboardType,
     this.textInputAction,
     this.validator,
     this.serverErrorText,
     this.isPassword = false,
     this.readOnly = false,
+    this.enabled = true,
     this.maxLines = 1,
     this.onTap,
     this.onChanged,
@@ -24,12 +26,14 @@ class AppTextField extends StatefulWidget {
   final String label;
   final String? hintText;
   final IconData? prefixIcon;
+  final Widget? suffixWidget;
   final TextInputType? keyboardType;
   final TextInputAction? textInputAction;
   final String? Function(String?)? validator;
   final String? serverErrorText;
   final bool isPassword;
   final bool readOnly;
+  final bool enabled;
   final int maxLines;
   final VoidCallback? onTap;
   final ValueChanged<String>? onChanged;
@@ -50,6 +54,7 @@ class _AppTextFieldState extends State<AppTextField> {
       validator: widget.validator,
       obscureText: widget.isPassword ? _obscureText : false,
       readOnly: widget.readOnly,
+      enabled: widget.enabled,
       maxLines: widget.isPassword ? 1 : widget.maxLines,
       onTap: widget.onTap,
       onChanged: widget.onChanged,
@@ -57,6 +62,7 @@ class _AppTextFieldState extends State<AppTextField> {
         labelText: widget.label,
         hintText: widget.hintText,
         errorText: widget.serverErrorText,
+        errorMaxLines: 2,
         prefixIcon:
             widget.prefixIcon != null ? Icon(widget.prefixIcon, size: 20) : null,
         suffixIcon: widget.isPassword
@@ -73,7 +79,7 @@ class _AppTextFieldState extends State<AppTextField> {
                 ),
                 tooltip: _obscureText ? 'Show password' : 'Hide password',
               )
-            : null,
+            : widget.suffixWidget,
       ),
     );
   }

@@ -1,5 +1,9 @@
 const PG = require('../models/PG');
+const Booking = require('../models/Booking');
+const Conversation = require('../models/Conversation');
 const Favourite = require('../models/Favourite');
+const Message = require('../models/Message');
+const Review = require('../models/Review');
 const UploadedImage = require('../models/UploadedImage');
 const ApiError = require('../utils/ApiError');
 const notificationService = require('./notificationService');
@@ -782,6 +786,10 @@ const deletePg = async (pgId, ownerId) => {
 
   await pg.deleteOne();
   await Favourite.deleteMany({ pg: pgId });
+  await Review.deleteMany({ pg: pgId });
+  await Booking.deleteMany({ pg: pgId });
+  await Message.deleteMany({ pg: pgId });
+  await Conversation.deleteMany({ pg: pgId });
   await UploadedImage.deleteMany({
     $or: [
       { pg: pgId },

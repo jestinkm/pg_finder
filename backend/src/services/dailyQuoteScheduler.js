@@ -124,7 +124,7 @@ const triggerDailyQuoteNotification = async (date = new Date()) => {
 
     try {
       const subscribedUsers = await User.find({
-        role: ROLES.USER,
+        role: { $in: [ROLES.USER, ROLES.OWNER] },
         dailyQuoteEnabled: { $ne: false },
       }).select('_id');
 
@@ -136,6 +136,7 @@ const triggerDailyQuoteNotification = async (date = new Date()) => {
         type: 'daily_quote',
         quoteId: quote._id.toString(),
         dateKey,
+        quoteText: quote.text,
         author: quote.author || '',
         category: quote.category || '',
       };

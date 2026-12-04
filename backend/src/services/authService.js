@@ -33,17 +33,102 @@ const ensureEmailAvailable = async (email) => {
   }
 };
 
+const verifyGoogleIdToken = async (idToken) => {
+  if (!Array.isArray(env.googleClientIds) || env.googleClientIds.length === 0) {
+    throw new ApiError(500, 'Google authentication is not configured on the server');
+  }
+
+  let ticket;
+  try {
+    ticket = await googleOAuthClient.verifyIdToken({
+      idToken,
+      audience: env.googleClientIds,
+    });
+  } catch (_error) {
+    throw new ApiError(401, 'Invalid or expired Google ID token');
+  }
+
+  const payload = ticket.getPayload();
+  if (!payload || !VALID_GOOGLE_ISSUERS.has(payload.iss)) {
+    throw new ApiError(401, 'Invalid Google authentication token');
+  }
+
+  if (payload.email_verified !== true) {
+    throw new ApiError(401, 'Google account email must be verified');
+  }
+
+  const googleId = typeof payload.sub === 'string' ? payload.sub.trim() : '';
+  const rawEmail = typeof payload.email === 'string' ? payload.email : '';
+  const email = rawEmail.toLowerCase().trim();
+
+  if (!googleId || !email) {
+    throw new ApiError(401, 'Google token missing required identity claims');
+  }
+
+  const rawName = typeof payload.name === 'string' ? payload.name.trim() : '';
+  const name =
+    rawName.length >= 2
+      ? rawName.slice(0, 100)
+      : email.split('@')[0].slice(0, 100).padEnd(2, '0');
+  const picture =
+    typeof payload.picture === 'string' && payload.picture.trim()
+      ? payload.picture.trim()
+      : undefined;
+
+  return {
+    googleId,
+    email,
+    name,
+    picture,
+  };
+};
+
+const resolveRegistrationIdentity = async (payload) => {
+  const googleToken =
+    typeof payload.googleIdToken === 'string'
+      ? payload.googleIdToken.trim()
+      : '';
+
+  if (!googleToken) {
+    await ensureEmailAvailable(payload.email);
+    return {
+      name: payload.name,
+      email: payload.email,
+      password: payload.password,
+      authProvider: 'local',
+    };
+  }
+
+  const googleProfile = await verifyGoogleIdToken(googleToken);
+  const existing = await User.exists({
+    $or: [{ email: googleProfile.email }, { googleId: googleProfile.googleId }],
+  });
+  if (existing) {
+    throw new ApiError(
+      409,
+      'An account with this Google email already exists. Please login instead.'
+    );
+  }
+
+  return {
+    name: payload.name || googleProfile.name,
+    email: googleProfile.email,
+    ...(payload.password ? { password: payload.password } : {}),
+    authProvider: 'google',
+    googleId: googleProfile.googleId,
+    ...(googleProfile.picture ? { profilePicture: googleProfile.picture } : {}),
+  };
+};
+
 /**
  * Registers a standard PG seeker account with role locked to "user".
  */
 const registerUser = async (payload) => {
-  await ensureEmailAvailable(payload.email);
+  const identity = await resolveRegistrationIdentity(payload);
 
   const userData = {
-    name: payload.name,
+    ...identity,
     dateOfBirth: payload.dateOfBirth || undefined,
-    email: payload.email,
-    password: payload.password,
     address: payload.address,
     phone: payload.phone,
     gender: payload.gender,
@@ -79,12 +164,10 @@ const registerUser = async (payload) => {
  * Registers a PG owner account with role locked to "owner".
  */
 const registerOwner = async (payload) => {
-  await ensureEmailAvailable(payload.email);
+  const identity = await resolveRegistrationIdentity(payload);
 
   const user = await User.create({
-    name: payload.name,
-    email: payload.email,
-    password: payload.password,
+    ...identity,
     phone: payload.phone,
     address: payload.address,
     role: ROLES.OWNER,
@@ -127,47 +210,9 @@ const login = async ({ email, password }) => {
  * links or creates a User account cleanly (never assigning owner role),
  * and issues a standard application JWT.
  */
-const loginWithGoogle = async (idToken) => {
-  if (!Array.isArray(env.googleClientIds) || env.googleClientIds.length === 0) {
-    throw new ApiError(500, 'Google authentication is not configured on the server');
-  }
-
-  let ticket;
-  try {
-    ticket = await googleOAuthClient.verifyIdToken({
-      idToken,
-      audience: env.googleClientIds,
-    });
-  } catch (_error) {
-    throw new ApiError(401, 'Invalid or expired Google ID token');
-  }
-
-  const payload = ticket.getPayload();
-  if (!payload || !VALID_GOOGLE_ISSUERS.has(payload.iss)) {
-    throw new ApiError(401, 'Invalid Google authentication token');
-  }
-
-  if (payload.email_verified !== true) {
-    throw new ApiError(401, 'Google account email must be verified');
-  }
-
-  const googleId = typeof payload.sub === 'string' ? payload.sub.trim() : '';
-  const rawEmail = typeof payload.email === 'string' ? payload.email : '';
-  const normalizedEmail = rawEmail.toLowerCase().trim();
-
-  if (!googleId || !normalizedEmail) {
-    throw new ApiError(401, 'Google token missing required identity claims');
-  }
-
-  const rawName = typeof payload.name === 'string' ? payload.name.trim() : '';
-  const verifiedName =
-    rawName.length >= 2
-      ? rawName.slice(0, 100)
-      : normalizedEmail.split('@')[0].slice(0, 100).padEnd(2, '0');
-  const picture =
-    typeof payload.picture === 'string' && payload.picture.trim()
-      ? payload.picture.trim()
-      : undefined;
+const loginWithGoogle = async (idToken, { requireExisting = false } = {}) => {
+  const { googleId, email: normalizedEmail, name: verifiedName, picture } =
+    await verifyGoogleIdToken(idToken);
 
   let user = await User.findOne({ email: normalizedEmail });
   if (!user) {
@@ -195,6 +240,15 @@ const loginWithGoogle = async (idToken) => {
     if (modified) {
       await user.save();
     }
+  } else if (requireExisting) {
+    return {
+      registrationRequired: true,
+      googleProfile: {
+        name: verifiedName,
+        email: normalizedEmail,
+        ...(picture ? { picture } : {}),
+      },
+    };
   } else {
     user = await User.create({
       name: verifiedName,

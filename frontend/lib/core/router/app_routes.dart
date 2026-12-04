@@ -14,13 +14,19 @@ class AppRoutes {
   static const String pgMap = '/map';
   static const String comparePg = '/compare-pg';
   static const String notifications = '/notifications';
+  static const String myBookings = '/bookings';
+  static const String conversations = '/messages';
+  static const String chatThread = '/messages/:conversationId';
   static const String ownerHome = '/owner-home';
   static const String ownerAddPg = '/owner/add-pg';
   static const String ownerEditPg = '/owner/edit-pg';
   static const String ownerProfile = '/owner/profile';
+  static const String ownerBookings = '/owner/bookings';
   static const String pgDetails = '/pg/:id';
 
   static String pgDetailsPath(String id) => '/pg/$id';
+  static String chatThreadPath(String conversationId) =>
+      '/messages/$conversationId';
 
   /// Maps the authenticated [UserRole] from the API response to its screen.
   static String homeRouteForRole(UserRole role) {

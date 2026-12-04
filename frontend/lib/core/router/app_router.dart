@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../constants/user_role.dart';
+import '../../features/auth/models/auth_response_model.dart';
 import '../../features/auth/providers/auth_provider.dart';
 import '../../features/auth/screens/login_screen.dart';
 import '../../features/auth/screens/owner_registration_screen.dart';
@@ -9,6 +10,11 @@ import '../../features/auth/screens/role_selection_screen.dart';
 import '../../features/auth/screens/splash_screen.dart';
 import '../../features/auth/screens/user_registration_screen.dart';
 import '../../features/auth/screens/welcome_screen.dart';
+import '../../features/bookings/screens/owner_bookings_screen.dart';
+import '../../features/bookings/screens/user_bookings_screen.dart';
+import '../../features/chat/models/chat_model.dart';
+import '../../features/chat/screens/chat_screen.dart';
+import '../../features/chat/screens/conversations_screen.dart';
 import '../../features/notifications/screens/notification_screen.dart';
 import '../../features/owner_dashboard/screens/add_edit_pg_screen.dart';
 import '../../features/owner_dashboard/screens/owner_dashboard_screen.dart';
@@ -38,6 +44,12 @@ class AppRouter {
     AppRoutes.ownerAddPg,
     AppRoutes.ownerEditPg,
     AppRoutes.ownerProfile,
+    AppRoutes.ownerBookings,
+  };
+
+  static const Set<String> _userOnlyRoutes = <String>{
+    AppRoutes.userHome,
+    AppRoutes.myBookings,
   };
 
   late final GoRouter router = GoRouter(
@@ -67,7 +79,7 @@ class AppRouter {
       }
 
       if (isAuthenticated &&
-          location == AppRoutes.userHome &&
+          _userOnlyRoutes.contains(location) &&
           _authProvider.user!.role != UserRole.user) {
         return AppRoutes.ownerHome;
       }
@@ -82,78 +94,210 @@ class AppRouter {
       ),
       GoRoute(
         path: AppRoutes.welcome,
-        builder: (BuildContext context, GoRouterState state) =>
-            const WelcomeScreen(),
+        pageBuilder: (BuildContext context, GoRouterState state) =>
+            _buildTransitionPage(
+          key: state.pageKey,
+          child: const WelcomeScreen(),
+        ),
       ),
       GoRoute(
         path: AppRoutes.roleSelection,
-        builder: (BuildContext context, GoRouterState state) =>
-            const RoleSelectionScreen(),
+        pageBuilder: (BuildContext context, GoRouterState state) =>
+            _buildTransitionPage(
+          key: state.pageKey,
+          child: const RoleSelectionScreen(),
+        ),
       ),
       GoRoute(
         path: AppRoutes.login,
-        builder: (BuildContext context, GoRouterState state) =>
-            const LoginScreen(),
+        pageBuilder: (BuildContext context, GoRouterState state) =>
+            _buildTransitionPage(
+          key: state.pageKey,
+          child: const LoginScreen(),
+        ),
       ),
       GoRoute(
         path: AppRoutes.registerUser,
-        builder: (BuildContext context, GoRouterState state) =>
-            const UserRegistrationScreen(),
+        pageBuilder: (BuildContext context, GoRouterState state) {
+          final GoogleSignUpPrefill? prefill =
+              state.extra is GoogleSignUpPrefill
+                  ? state.extra as GoogleSignUpPrefill
+                  : null;
+          return _buildTransitionPage(
+            key: state.pageKey,
+            child: UserRegistrationScreen(googlePrefill: prefill),
+          );
+        },
       ),
       GoRoute(
         path: AppRoutes.registerOwner,
-        builder: (BuildContext context, GoRouterState state) =>
-            const OwnerRegistrationScreen(),
+        pageBuilder: (BuildContext context, GoRouterState state) {
+          final GoogleSignUpPrefill? prefill =
+              state.extra is GoogleSignUpPrefill
+                  ? state.extra as GoogleSignUpPrefill
+                  : null;
+          return _buildTransitionPage(
+            key: state.pageKey,
+            child: OwnerRegistrationScreen(googlePrefill: prefill),
+          );
+        },
       ),
       GoRoute(
         path: AppRoutes.userHome,
-        builder: (BuildContext context, GoRouterState state) =>
-            const UserShellScreen(),
+        pageBuilder: (BuildContext context, GoRouterState state) =>
+            _buildTransitionPage(
+          key: state.pageKey,
+          child: const UserShellScreen(),
+          beginOffset: const Offset(0, 0.03),
+        ),
       ),
       GoRoute(
         path: AppRoutes.pgMap,
-        builder: (BuildContext context, GoRouterState state) =>
-            const MapScreen(),
+        pageBuilder: (BuildContext context, GoRouterState state) =>
+            _buildTransitionPage(
+          key: state.pageKey,
+          child: const MapScreen(),
+        ),
       ),
       GoRoute(
         path: AppRoutes.comparePg,
-        builder: (BuildContext context, GoRouterState state) =>
-            const ComparePgScreen(),
+        pageBuilder: (BuildContext context, GoRouterState state) =>
+            _buildTransitionPage(
+          key: state.pageKey,
+          child: const ComparePgScreen(),
+        ),
       ),
       GoRoute(
         path: AppRoutes.notifications,
-        builder: (BuildContext context, GoRouterState state) =>
-            const NotificationScreen(),
+        pageBuilder: (BuildContext context, GoRouterState state) =>
+            _buildTransitionPage(
+          key: state.pageKey,
+          child: const NotificationScreen(),
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.myBookings,
+        pageBuilder: (BuildContext context, GoRouterState state) =>
+            _buildTransitionPage(
+          key: state.pageKey,
+          child: const UserBookingsScreen(),
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.conversations,
+        pageBuilder: (BuildContext context, GoRouterState state) =>
+            _buildTransitionPage(
+          key: state.pageKey,
+          child: const ConversationsScreen(),
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.chatThread,
+        pageBuilder: (BuildContext context, GoRouterState state) {
+          final ConversationModel? conv = state.extra is ConversationModel
+              ? state.extra as ConversationModel
+              : null;
+          return _buildTransitionPage(
+            key: state.pageKey,
+            child: ChatScreen(
+              conversationId: state.pathParameters['conversationId'] ?? '',
+              initialConversation: conv,
+            ),
+          );
+        },
       ),
       GoRoute(
         path: AppRoutes.ownerHome,
-        builder: (BuildContext context, GoRouterState state) =>
-            const OwnerDashboardScreen(),
+        pageBuilder: (BuildContext context, GoRouterState state) =>
+            _buildTransitionPage(
+          key: state.pageKey,
+          child: const OwnerDashboardScreen(),
+          beginOffset: const Offset(0, 0.03),
+        ),
       ),
       GoRoute(
         path: AppRoutes.ownerAddPg,
-        builder: (BuildContext context, GoRouterState state) =>
-            const AddEditPgScreen(),
+        pageBuilder: (BuildContext context, GoRouterState state) =>
+            _buildTransitionPage(
+          key: state.pageKey,
+          child: const AddEditPgScreen(),
+        ),
       ),
       GoRoute(
         path: AppRoutes.ownerEditPg,
-        builder: (BuildContext context, GoRouterState state) {
+        pageBuilder: (BuildContext context, GoRouterState state) {
           final PgModel? existingPg =
               state.extra is PgModel ? state.extra as PgModel : null;
-          return AddEditPgScreen(existingPg: existingPg);
+          return _buildTransitionPage(
+            key: state.pageKey,
+            child: AddEditPgScreen(existingPg: existingPg),
+          );
         },
       ),
       GoRoute(
         path: AppRoutes.ownerProfile,
-        builder: (BuildContext context, GoRouterState state) =>
-            const OwnerProfileScreen(),
+        pageBuilder: (BuildContext context, GoRouterState state) =>
+            _buildTransitionPage(
+          key: state.pageKey,
+          child: const OwnerProfileScreen(),
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.ownerBookings,
+        pageBuilder: (BuildContext context, GoRouterState state) =>
+            _buildTransitionPage(
+          key: state.pageKey,
+          child: const OwnerBookingsScreen(),
+        ),
       ),
       GoRoute(
         path: AppRoutes.pgDetails,
-        builder: (BuildContext context, GoRouterState state) => PgDetailsScreen(
-          pgId: state.pathParameters['id'] ?? '',
+        pageBuilder: (BuildContext context, GoRouterState state) =>
+            _buildTransitionPage(
+          key: state.pageKey,
+          child: PgDetailsScreen(
+            pgId: state.pathParameters['id'] ?? '',
+          ),
         ),
       ),
     ],
   );
+
+  static CustomTransitionPage<void> _buildTransitionPage({
+    required LocalKey key,
+    required Widget child,
+    Offset beginOffset = const Offset(0.06, 0),
+  }) {
+    return CustomTransitionPage<void>(
+      key: key,
+      child: child,
+      transitionDuration: const Duration(milliseconds: 230),
+      reverseTransitionDuration: const Duration(milliseconds: 200),
+      transitionsBuilder: (
+        BuildContext context,
+        Animation<double> animation,
+        Animation<double> secondaryAnimation,
+        Widget pageChild,
+      ) {
+        if (MediaQuery.disableAnimationsOf(context)) {
+          return pageChild;
+        }
+        final CurvedAnimation curve = CurvedAnimation(
+          parent: animation,
+          curve: Curves.easeOutCubic,
+          reverseCurve: Curves.easeInCubic,
+        );
+        return FadeTransition(
+          opacity: curve,
+          child: SlideTransition(
+            position: Tween<Offset>(
+              begin: beginOffset,
+              end: Offset.zero,
+            ).animate(curve),
+            child: pageChild,
+          ),
+        );
+      },
+    );
+  }
 }

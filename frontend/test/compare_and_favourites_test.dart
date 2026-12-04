@@ -221,7 +221,7 @@ void main() {
     final FavouriteProvider favProvider = FavouriteProvider(
       favouriteService: FavouriteService(apiClient),
     );
-    await pgProvider.loadAllPgs();
+    await tester.runAsync(() => pgProvider.loadAllPgs());
 
     // Verify duplicate selection prevention at provider level
     final PgModel pg1 = pgProvider.allPgs.first;

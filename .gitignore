@@ -1,17 +1,27 @@
 # Environment files & local secrets
 .env
 .env.*
+backend/.env
+backend/.env.*
 !.env.example
+!backend/.env.example
 secrets/
 *firebase-adminsdk*.json
 serviceAccount*.json
+pgfinder-firebase-admin.json
+*.pem
+*.p12
+*.p8
+
+# Firebase configuration
+google-services.json
+GoogleService-Info.plist
 
 # Keystores & signing config
 *.jks
 *.keystore
 key.properties
 secrets.properties
-google-services.json
 
 # Dependencies & build outputs
 node_modules/
@@ -22,18 +32,3 @@ release/
 *.aab
 *.log
 .DS_Store
-
-# Environment secrets
-.env
-.env.*
-!.env.example
-
-# Android signing files
-*.jks
-*.keystore
-key.properties
-
-# Firebase private configuration
-google-services.json
-pgfinder-firebase-admin.json
-*firebase-adminsdk*.json

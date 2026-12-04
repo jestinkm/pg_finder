@@ -4,6 +4,9 @@ const NOTIFICATION_TYPES = Object.freeze([
   'pg_added',
   'new_pg',
   'daily_quote',
+  'booking_request',
+  'booking_status',
+  'chat_message',
   'general',
 ]);
 
@@ -31,7 +34,7 @@ const notificationSchema = new mongoose.Schema(
       enum: {
         values: NOTIFICATION_TYPES,
         message:
-            'Notification type must be pg_added, new_pg, daily_quote, or general',
+            'Notification type must be pg_added, new_pg, daily_quote, booking_request, booking_status, chat_message, or general',
       },
       default: 'general',
     },

@@ -83,14 +83,11 @@ PG Finder is a full-stack mobile application for discovering, comparing, and man
    - The backend verifies the token signature, issuer, audience (`GOOGLE_CLIENT_ID`), and `email_verified` claim using `google-auth-library`, links an existing account by normalized email (preserving its existing role and password) or creates a new `user` account, and returns the standard JWT + user object.
    - Flutter persists the JWT in `FlutterSecureStorage`, triggers existing FCM token registration, and clears both JWT and Google Sign-In session cleanly on logout.
 
-## Google Maps Configuration
+## MapLibre & OpenFreeMap Configuration
 
-1. Enable **Maps SDK for Android** in Google Cloud Console and obtain an Android-restricted API key.
-2. Copy `frontend/android/secrets.properties.example` to `frontend/android/secrets.properties` and set:
-   ```properties
-   MAPS_API_KEY=your_google_maps_api_key
-   ```
-3. `frontend/android/app/build.gradle.kts` injects `MAPS_API_KEY` into `AndroidManifest.xml` as a manifest placeholder without committing secrets.
+1. Interactive maps run on **MapLibre Flutter** (`maplibre`) with the **OpenFreeMap Liberty** vector style (`https://tiles.openfreemap.org/styles/liberty`), requiring no Google Maps API key.
+2. Device GPS and location permissions continue to use `geolocator` (`ACCESS_FINE_LOCATION` / `ACCESS_COARSE_LOCATION` on Android and `NSLocationWhenInUseUsageDescription` in `frontend/ios/Runner/Info.plist`).
+3. Ensure devices running the app have outbound HTTPS access to `tiles.openfreemap.org` for map styles and vector tiles.
 
 ## Frontend Setup & Production API Base URL
 

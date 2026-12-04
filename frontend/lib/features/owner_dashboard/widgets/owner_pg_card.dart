@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/app_animations.dart';
 import '../../pg_listings/models/pg_model.dart';
 
-/// Card displaying an owner's PG listing with active status, View Details,
-/// Activate/Deactivate toggle, Edit, and Delete actions.
+/// Responsive card displaying an owner's PG listing with active status,
+/// View Details, Activate/Deactivate toggle, Edit, and Delete actions.
 class OwnerPgCard extends StatelessWidget {
   const OwnerPgCard({
     super.key,
@@ -36,217 +37,298 @@ class OwnerPgCard extends StatelessWidget {
       margin: EdgeInsets.zero,
       child: InkWell(
         onTap: onViewDetails,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
-          SizedBox(
-            height: 150,
-            child: Stack(
-              fit: StackFit.expand,
+        child: LayoutBuilder(
+          builder: (BuildContext context, BoxConstraints constraints) {
+            final bool isNarrow = constraints.maxWidth < 280;
+            final double pad = isNarrow ? 12 : 14;
+
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
               children: <Widget>[
-                if (photoUrl != null && photoUrl.isNotEmpty)
-                  Image.network(
-                    photoUrl,
-                    fit: BoxFit.cover,
-                    loadingBuilder: (
-                      BuildContext context,
-                      Widget child,
-                      ImageChunkEvent? loadingProgress,
-                    ) {
-                      if (loadingProgress == null) return child;
-                      return const DecoratedBox(
-                        decoration: BoxDecoration(color: AppTheme.softTeal),
-                        child: Center(
-                          child: SizedBox(
-                            width: 24,
-                            height: 24,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2.2,
-                              color: AppTheme.teal,
-                            ),
-                          ),
-                        ),
-                      );
-                    },
-                    errorBuilder: (_, __, ___) => _PlaceholderBanner(),
-                  )
-                else
-                  _PlaceholderBanner(),
-                Positioned(
-                  top: 10,
-                  left: 10,
-                  child: Row(
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 140),
+                  child: AspectRatio(
+                    aspectRatio: 16 / 9,
+                    child: Stack(
+                    fit: StackFit.expand,
                     children: <Widget>[
-                      _StatusBadge(
-                        label: pg.isActive ? 'Active' : 'Inactive',
-                        backgroundColor: pg.isActive
-                            ? AppTheme.teal
-                            : const Color(0xFF64748B),
-                      ),
-                      const SizedBox(width: 6),
-                      _StatusBadge(
-                        label: pg.genderLabel,
-                        backgroundColor:
-                            AppTheme.deepBlue.withValues(alpha: 0.9),
+                      if (photoUrl != null && photoUrl.isNotEmpty)
+                        Image.network(
+                          photoUrl,
+                          fit: BoxFit.cover,
+                          loadingBuilder: (
+                            BuildContext context,
+                            Widget child,
+                            ImageChunkEvent? loadingProgress,
+                          ) {
+                            if (loadingProgress == null) return child;
+                            return const DecoratedBox(
+                              decoration: BoxDecoration(color: AppTheme.softTeal),
+                              child: Center(
+                                child: SizedBox(
+                                  width: 24,
+                                  height: 24,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2.2,
+                                    color: AppTheme.teal,
+                                  ),
+                                ),
+                              ),
+                            );
+                          },
+                          errorBuilder: (_, __, ___) => _PlaceholderBanner(),
+                        )
+                      else
+                        _PlaceholderBanner(),
+                      Positioned(
+                        top: 10,
+                        left: 10,
+                        right: 10,
+                        child: Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: <Widget>[
+                            _StatusBadge(
+                              label: pg.isActive ? 'Active' : 'Inactive',
+                              backgroundColor: pg.isActive
+                                  ? AppTheme.teal
+                                  : const Color(0xFF64748B),
+                            ),
+                            _StatusBadge(
+                              label: pg.genderLabel,
+                              backgroundColor:
+                                  AppTheme.deepBlue.withValues(alpha: 0.9),
+                            ),
+                          ],
+                        ),
                       ),
                     ],
                   ),
                 ),
-              ],
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Text(
-                  pg.pgName,
-                  style: textTheme.titleMedium?.copyWith(fontSize: 17),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
                 ),
-                const SizedBox(height: 4),
-                Text(
-                  pg.rent.formattedRange,
-                  style: const TextStyle(
-                    color: AppTheme.deepBlue,
-                    fontWeight: FontWeight.w700,
-                    fontSize: 15,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Row(
-                  children: <Widget>[
-                    const Icon(
-                      Icons.location_on_outlined,
-                      size: 16,
-                      color: AppTheme.textSecondary,
-                    ),
-                    const SizedBox(width: 4),
-                    Expanded(
-                      child: Text(
-                        pg.address,
-                        style: textTheme.bodyMedium,
+                Padding(
+                  padding: EdgeInsets.all(pad),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Text(
+                        pg.pgName,
+                        style: textTheme.titleMedium?.copyWith(fontSize: 16.5),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        pg.rent.formattedRange,
+                        style: const TextStyle(
+                          color: AppTheme.deepBlue,
+                          fontWeight: FontWeight.w700,
+                          fontSize: 15,
+                        ),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: AppTheme.softTeal,
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
+                      const SizedBox(height: 6),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: <Widget>[
-                          const Icon(
-                            Icons.favorite_rounded,
-                            size: 14,
-                            color: Colors.redAccent,
+                          const Padding(
+                            padding: EdgeInsets.only(top: 2),
+                            child: Icon(
+                              Icons.location_on_outlined,
+                              size: 16,
+                              color: AppTheme.textSecondary,
+                            ),
                           ),
                           const SizedBox(width: 4),
-                          Text(
-                            '${pg.favouritesCount}',
-                            style: const TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                              color: AppTheme.deepBlue,
+                          Expanded(
+                            child: Text(
+                              pg.address,
+                              style: textTheme.bodyMedium,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppTheme.softTeal,
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: <Widget>[
+                                const Icon(
+                                  Icons.favorite_rounded,
+                                  size: 14,
+                                  color: Colors.redAccent,
+                                ),
+                                const SizedBox(width: 4),
+                                Text(
+                                  '${pg.favouritesCount}',
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppTheme.deepBlue,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                         ],
                       ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 14),
-                Row(
-                  children: <Widget>[
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: isDeleting ? null : onEdit,
-                        style: OutlinedButton.styleFrom(
-                          minimumSize: const Size.fromHeight(42),
-                        ),
-                        icon: const Icon(Icons.edit_outlined, size: 18),
-                        label: const Text('Edit'),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: isDeleting ? null : onDelete,
-                        style: OutlinedButton.styleFrom(
-                          minimumSize: const Size.fromHeight(42),
-                          foregroundColor: AppTheme.errorColor,
-                          side: const BorderSide(color: AppTheme.errorColor),
-                        ),
-                        icon: isDeleting
-                            ? const SizedBox(
-                                width: 16,
-                                height: 16,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  color: AppTheme.errorColor,
-                                ),
-                              )
-                            : const Icon(Icons.delete_outline_rounded, size: 18),
-                        label: const Text('Delete'),
-                      ),
-                    ),
-                  ],
-                ),
-                if (onViewDetails != null || onToggleActive != null) ...<Widget>[
-                  const SizedBox(height: 10),
-                  Row(
-                    children: <Widget>[
-                      if (onViewDetails != null)
-                        Expanded(
-                          child: TextButton.icon(
-                            onPressed: onViewDetails,
-                            icon: const Icon(Icons.visibility_outlined, size: 18),
-                            label: const Text('View Details'),
-                          ),
-                        ),
-                      if (onToggleActive != null)
-                        Expanded(
-                          child: TextButton.icon(
-                            onPressed: isTogglingStatus || isDeleting
-                                ? null
-                                : onToggleActive,
-                            icon: isTogglingStatus
-                                ? const SizedBox(
-                                    width: 15,
-                                    height: 15,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                    ),
-                                  )
-                                : Icon(
-                                    pg.isActive
-                                        ? Icons.pause_circle_outline_rounded
-                                        : Icons.play_circle_outline_rounded,
-                                    size: 18,
-                                  ),
-                            label: Text(
-                              pg.isActive ? 'Deactivate' : 'Activate',
+                      const SizedBox(height: 10),
+                      _ResponsiveButtonPair(
+                        stack: isNarrow,
+                        first: AnimatedPressScale(
+                          enabled: !isDeleting,
+                          child: OutlinedButton.icon(
+                            onPressed: isDeleting ? null : onEdit,
+                            style: OutlinedButton.styleFrom(
+                              minimumSize: const Size.fromHeight(42),
+                            ),
+                            icon: const Icon(Icons.edit_outlined, size: 18),
+                            label: const Text(
+                              'Edit',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                             ),
                           ),
                         ),
+                        second: AnimatedPressScale(
+                          enabled: !isDeleting,
+                          child: OutlinedButton.icon(
+                            onPressed: isDeleting ? null : onDelete,
+                            style: OutlinedButton.styleFrom(
+                              minimumSize: const Size.fromHeight(42),
+                              foregroundColor: AppTheme.errorColor,
+                              side:
+                                  const BorderSide(color: AppTheme.errorColor),
+                            ),
+                            icon: isDeleting
+                                ? const SizedBox(
+                                    width: 16,
+                                    height: 16,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: AppTheme.errorColor,
+                                    ),
+                                  )
+                                : const Icon(
+                                    Icons.delete_outline_rounded,
+                                    size: 18,
+                                  ),
+                            label: const Text(
+                              'Delete',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ),
+                      ),
+                      if (onViewDetails != null ||
+                          onToggleActive != null) ...<Widget>[
+                        const SizedBox(height: 10),
+                        _ResponsiveButtonPair(
+                          stack: isNarrow,
+                          first: onViewDetails != null
+                              ? TextButton.icon(
+                                  onPressed: onViewDetails,
+                                  icon: const Icon(
+                                    Icons.visibility_outlined,
+                                    size: 18,
+                                  ),
+                                  label: const Text(
+                                    'View Details',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                )
+                              : null,
+                          second: onToggleActive != null
+                              ? TextButton.icon(
+                                  onPressed: isTogglingStatus || isDeleting
+                                      ? null
+                                      : onToggleActive,
+                                  icon: isTogglingStatus
+                                      ? const SizedBox(
+                                          width: 15,
+                                          height: 15,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                          ),
+                                        )
+                                      : Icon(
+                                          pg.isActive
+                                              ? Icons
+                                                  .pause_circle_outline_rounded
+                                              : Icons
+                                                  .play_circle_outline_rounded,
+                                          size: 18,
+                                        ),
+                                  label: Text(
+                                    pg.isActive ? 'Deactivate' : 'Activate',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                )
+                              : null,
+                        ),
+                      ],
                     ],
                   ),
-                ],
+                ),
               ],
-            ),
-          ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+class _ResponsiveButtonPair extends StatelessWidget {
+  const _ResponsiveButtonPair({
+    required this.stack,
+    this.first,
+    this.second,
+  });
+
+  final bool stack;
+  final Widget? first;
+  final Widget? second;
+
+  @override
+  Widget build(BuildContext context) {
+    final List<Widget> children = <Widget>[
+      if (first != null) first!,
+      if (second != null) second!,
+    ];
+    if (children.isEmpty) return const SizedBox.shrink();
+    if (children.length == 1) return children.first;
+
+    if (stack) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          children[0],
+          const SizedBox(height: 8),
+          children[1],
         ],
-      ),
-      ),
+      );
+    }
+
+    return Row(
+      children: <Widget>[
+        Expanded(child: children[0]),
+        const SizedBox(width: 12),
+        Expanded(child: children[1]),
+      ],
     );
   }
 }
@@ -305,4 +387,3 @@ class _StatusBadge extends StatelessWidget {
     );
   }
 }
-

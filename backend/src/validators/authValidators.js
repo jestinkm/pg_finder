@@ -18,15 +18,35 @@ const emailRule = body('email')
   .withMessage('Please provide a valid email address')
   .toLowerCase();
 
-const strongPasswordRule = body('password')
-  .notEmpty()
-  .withMessage('Password is required')
-  .isLength({ min: 8 })
-  .withMessage('Password must be at least 8 characters long')
-  .matches(STRONG_PASSWORD_REGEX)
-  .withMessage(
-    'Password must include uppercase, lowercase, number, and special character'
-  );
+const passwordForRegistrationRule = body('password').custom((value, { req }) => {
+  const hasGoogleToken =
+    typeof req.body?.googleIdToken === 'string' &&
+    req.body.googleIdToken.trim().length > 0;
+  const rawPassword = typeof value === 'string' ? value : '';
+
+  if (!rawPassword) {
+    if (hasGoogleToken) {
+      return true;
+    }
+    throw new Error('Password is required');
+  }
+
+  if (rawPassword.length < 8) {
+    throw new Error('Password must be at least 8 characters long');
+  }
+  if (!STRONG_PASSWORD_REGEX.test(rawPassword)) {
+    throw new Error(
+      'Password must include uppercase, lowercase, number, and special character'
+    );
+  }
+  return true;
+});
+
+const optionalGoogleIdTokenRule = body('googleIdToken')
+  .optional({ values: 'falsy' })
+  .isString()
+  .withMessage('Google ID token must be a string')
+  .trim();
 
 const indianPhoneRule = body('phone')
   .trim()
@@ -52,7 +72,8 @@ const registerUserValidation = [
   disallowRoleOverride,
   nameRule,
   emailRule,
-  strongPasswordRule,
+  passwordForRegistrationRule,
+  optionalGoogleIdTokenRule,
   indianPhoneRule,
   addressRule,
   body('dateOfBirth')
@@ -115,7 +136,8 @@ const registerOwnerValidation = [
   disallowRoleOverride,
   nameRule,
   emailRule,
-  strongPasswordRule,
+  passwordForRegistrationRule,
+  optionalGoogleIdTokenRule,
   indianPhoneRule,
   addressRule,
 ];
@@ -133,6 +155,10 @@ const googleLoginValidation = [
     .trim()
     .notEmpty()
     .withMessage('Google ID token is required'),
+  body('requireExisting')
+    .optional()
+    .isBoolean()
+    .withMessage('requireExisting must be a boolean'),
 ];
 
 const updateProfileValidation = [

@@ -15,18 +15,25 @@ class AuthService {
     required TokenStorageService tokenStorageService,
     AuthApiService? authApiService,
     Future<String?> Function()? googleIdTokenProvider,
+    Future<GoogleAccountAuthResult?> Function()? googleAccountProvider,
     Future<void> Function()? onGoogleSignOut,
   })  : _apiClient = apiClient,
         _tokenStorageService = tokenStorageService,
         _authApiService = authApiService ?? AuthApiService(apiClient),
-        _googleIdTokenProvider =
-            googleIdTokenProvider ?? GoogleAuthClient.requestIdToken,
+        _googleAccountProvider = googleAccountProvider ??
+            (googleIdTokenProvider != null
+                ? () async {
+                    final String? token = await googleIdTokenProvider();
+                    if (token == null || token.trim().isEmpty) return null;
+                    return GoogleAccountAuthResult(idToken: token, email: '');
+                  }
+                : GoogleAuthClient.requestAccountAuth),
         _onGoogleSignOut = onGoogleSignOut ?? GoogleAuthClient.signOut;
 
   final ApiClient _apiClient;
   final TokenStorageService _tokenStorageService;
   final AuthApiService _authApiService;
-  final Future<String?> Function() _googleIdTokenProvider;
+  final Future<GoogleAccountAuthResult?> Function() _googleAccountProvider;
   final Future<void> Function() _onGoogleSignOut;
 
   /// Registers a PG seeker (`POST /api/auth/register`) and stores the JWT.
@@ -52,18 +59,63 @@ class AuthService {
     return response;
   }
 
-  /// Signs in or registers a user via Google Sign-In (`POST /api/auth/google`),
-  /// returning `null` if account selection is cancelled.
-  Future<AuthResponseModel?> signInWithGoogle() async {
-    final String? idToken = await _googleIdTokenProvider();
-    if (idToken == null || idToken.trim().isEmpty) {
+  /// Opens Google account selection so registration screens can prefill name
+  /// and email without creating an incomplete account prematurely.
+  Future<GoogleSignUpPrefill?> selectGoogleAccountForSignUp() async {
+    final GoogleAccountAuthResult? account = await _googleAccountProvider();
+    if (account == null || account.idToken.trim().isEmpty) {
       return null;
     }
 
-    final AuthResponseModel response =
-        await _authApiService.loginWithGoogle(idToken);
-    await _persistToken(response.token);
-    return response;
+    return GoogleSignUpPrefill(
+      idToken: account.idToken,
+      email: account.email,
+      name: account.displayName,
+      photoUrl: account.photoUrl,
+    );
+  }
+
+  /// Signs in via Google (`POST /api/auth/google`), returning `null` if
+  /// account selection is cancelled, or `needsRegistration` when `requireExisting`
+  /// is enabled and no account exists yet.
+  Future<GoogleLoginResult?> signInWithGoogleFlow({
+    bool requireExisting = false,
+  }) async {
+    final GoogleAccountAuthResult? account = await _googleAccountProvider();
+    if (account == null || account.idToken.trim().isEmpty) {
+      return null;
+    }
+
+    final GoogleLoginResult result =
+        await _authApiService.authenticateWithGoogle(
+      account.idToken,
+      requireExisting: requireExisting,
+    );
+    if (result.auth != null) {
+      await _persistToken(result.auth!.token);
+      return result;
+    }
+
+    final GoogleSignUpPrefill? serverPrefill = result.prefill;
+    return GoogleLoginResult.needsRegistration(
+      GoogleSignUpPrefill(
+        idToken: account.idToken,
+        email: (serverPrefill?.email.isNotEmpty ?? false)
+            ? serverPrefill!.email
+            : account.email,
+        name: (serverPrefill?.name?.isNotEmpty ?? false)
+            ? serverPrefill!.name
+            : account.displayName,
+        photoUrl: serverPrefill?.photoUrl ?? account.photoUrl,
+      ),
+    );
+  }
+
+  /// Signs in or registers a user via Google Sign-In (`POST /api/auth/google`),
+  /// returning `null` if account selection is cancelled.
+  Future<AuthResponseModel?> signInWithGoogle() async {
+    final GoogleLoginResult? result = await signInWithGoogleFlow();
+    return result?.auth;
   }
 
   /// Loads the currently authenticated user's profile (`GET /api/auth/me`).

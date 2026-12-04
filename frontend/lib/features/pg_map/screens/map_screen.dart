@@ -1,6 +1,8 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
-import 'package:google_maps_flutter/google_maps_flutter.dart';
+import 'package:maplibre/maplibre.dart';
 import 'package:provider/provider.dart';
 
 import '../../../core/router/app_routes.dart';
@@ -18,11 +20,52 @@ import '../../pg_listings/widgets/pg_state_views.dart';
 import '../providers/pg_map_provider.dart';
 import '../services/location_service.dart';
 
+const String kOpenFreeMapLibertyStyleUrl =
+    'https://tiles.openfreemap.org/styles/liberty';
+
+/// Map-agnostic marker descriptor shared between [MapLibreMap] and tests.
+class MapPinData {
+  const MapPinData({
+    required this.id,
+    required this.latitude,
+    required this.longitude,
+    required this.title,
+    this.subtitle,
+    this.isUserLocation = false,
+    this.isDeviceGps = false,
+    this.pg,
+    this.onTap,
+  });
+
+  final String id;
+  final double latitude;
+  final double longitude;
+  final String title;
+  final String? subtitle;
+  final bool isUserLocation;
+  final bool isDeviceGps;
+  final PgModel? pg;
+  final VoidCallback? onTap;
+}
+
+/// Map-agnostic radius overlay descriptor shared between [MapLibreMap] and tests.
+class MapCircleData {
+  const MapCircleData({
+    required this.latitude,
+    required this.longitude,
+    required this.radiusKm,
+  });
+
+  final double latitude;
+  final double longitude;
+  final double radiusKm;
+}
+
 typedef MapCanvasBuilder = Widget Function(
   BuildContext context,
   PgMapProvider provider,
-  Set<Marker> markers,
-  Set<Circle> circles,
+  List<MapPinData> pins,
+  MapCircleData radiusCircle,
 );
 
 class MapScreen extends StatefulWidget {
@@ -31,7 +74,7 @@ class MapScreen extends StatefulWidget {
     this.mapBuilder,
   });
 
-  /// Optional custom builder used in widget tests instead of platform GoogleMap.
+  /// Optional custom builder used instead of the native MapLibre platform view.
   final MapCanvasBuilder? mapBuilder;
 
   @override
@@ -40,11 +83,12 @@ class MapScreen extends StatefulWidget {
 
 class _MapScreenState extends State<MapScreen> {
   static const List<double> _radiusOptions = <double>[5, 10, 15, 25];
-  GoogleMapController? _mapController;
+  MapController? _mapController;
 
   double? _lastLat;
   double? _lastLng;
-  LatLng? _cameraTarget;
+  double? _lastRadiusKm;
+  Position? _cameraTarget;
   bool _hasPanned = false;
   bool _showListView = false;
 
@@ -58,51 +102,64 @@ class _MapScreenState extends State<MapScreen> {
     });
   }
 
-  @override
-  void dispose() {
-    _mapController?.dispose();
-    super.dispose();
-  }
-
   Future<void> _animateCameraIfChanged(PgMapProvider provider) async {
-    if (_mapController == null) return;
-    if (_lastLat == provider.latitude && _lastLng == provider.longitude) return;
+    final MapController? controller = _mapController;
+    if (controller == null) return;
+    if (_lastLat == provider.latitude &&
+        _lastLng == provider.longitude &&
+        _lastRadiusKm == provider.radiusKm) {
+      return;
+    }
 
     _lastLat = provider.latitude;
     _lastLng = provider.longitude;
+    _lastRadiusKm = provider.radiusKm;
     _hasPanned = false;
 
-    await _mapController!.animateCamera(
-      CameraUpdate.newLatLngZoom(
-        LatLng(provider.latitude, provider.longitude),
-        _zoomForRadius(provider.radiusKm),
-      ),
+    await controller.animateCamera(
+      center: Position(provider.longitude, provider.latitude),
+      zoom: _zoomForRadius(provider.radiusKm),
+      nativeDuration: const Duration(milliseconds: 550),
     );
   }
 
   Future<void> _recenterMap(PgMapProvider provider) async {
     setState(() => _hasPanned = false);
     await _mapController?.animateCamera(
-      CameraUpdate.newLatLngZoom(
-        LatLng(provider.latitude, provider.longitude),
-        _zoomForRadius(provider.radiusKm),
-      ),
+      center: Position(provider.longitude, provider.latitude),
+      zoom: _zoomForRadius(provider.radiusKm),
+      nativeDuration: const Duration(milliseconds: 500),
+    );
+  }
+
+  Future<void> _zoomBy(double delta) async {
+    final MapController? controller = _mapController;
+    if (controller == null) return;
+    final MapCamera current = controller.camera ?? controller.getCamera();
+    final double nextZoom = (current.zoom + delta).clamp(2.0, 20.0);
+    await controller.animateCamera(
+      center: current.center,
+      zoom: nextZoom,
+      nativeDuration: const Duration(milliseconds: 260),
     );
   }
 
   Future<void> _searchVisibleArea(PgMapProvider provider) async {
-    final LatLng? target = _cameraTarget;
+    final Position? target = _cameraTarget;
     if (target == null) return;
+
+    final double lat = target.lat.toDouble();
+    final double lng = target.lng.toDouble();
 
     setState(() => _hasPanned = false);
     final SelectedLocation area = SelectedLocation(
       label: 'Map Area',
-      latitude: target.latitude,
-      longitude: target.longitude,
+      latitude: lat,
+      longitude: lng,
     );
     await provider.searchArea(
-      latitude: target.latitude,
-      longitude: target.longitude,
+      latitude: lat,
+      longitude: lng,
       label: area.label,
     );
     if (mounted) {
@@ -125,68 +182,175 @@ class _MapScreenState extends State<MapScreen> {
     return 11.0;
   }
 
-  double _hueForGender(String genderType) {
+  Color _colorForGender(String genderType) {
     switch (genderType) {
       case 'boys':
-        return BitmapDescriptor.hueBlue;
+        return Colors.blue.shade700;
       case 'girls':
-        return BitmapDescriptor.hueRose;
+        return Colors.pink.shade600;
       case 'unisex':
-        return BitmapDescriptor.hueGreen;
+        return Colors.green.shade700;
       default:
-        return BitmapDescriptor.hueOrange;
+        return Colors.deepOrange;
     }
   }
 
-  Set<Marker> _buildMarkers(PgMapProvider provider) {
-    final Set<Marker> markers = <Marker>{
-      Marker(
-        markerId: const MarkerId('current_location'),
-        position: LatLng(provider.latitude, provider.longitude),
-        icon: BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueAzure),
-        infoWindow: InfoWindow(
-          title: provider.locationLabel,
-          snippet: provider.isUsingDeviceLocation
-              ? 'Your current GPS location'
-              : 'Selected search center',
-        ),
+  List<MapPinData> _buildPins(PgMapProvider provider) {
+    final List<MapPinData> pins = <MapPinData>[
+      MapPinData(
+        id: 'current_location',
+        latitude: provider.latitude,
+        longitude: provider.longitude,
+        title: provider.locationLabel,
+        subtitle: provider.isUsingDeviceLocation
+            ? 'Your current GPS location'
+            : 'Selected search center',
+        isUserLocation: true,
+        isDeviceGps: provider.isUsingDeviceLocation,
       ),
-    };
+    ];
 
     for (final PgModel pg in provider.nearbyPgs) {
       final PgLocation? loc = pg.location;
       if (loc == null || !loc.hasCoordinates) continue;
 
-      markers.add(
-        Marker(
-          markerId: MarkerId('pg_${pg.id}'),
-          position: LatLng(loc.latitude!, loc.longitude!),
-          icon: BitmapDescriptor.defaultMarkerWithHue(
-            _hueForGender(pg.genderType),
-          ),
-          infoWindow: InfoWindow(
-            title: pg.pgName,
-            snippet: '${pg.genderLabel} • ${pg.rent.formattedRange}',
-          ),
+      pins.add(
+        MapPinData(
+          id: 'pg_${pg.id}',
+          latitude: loc.latitude!,
+          longitude: loc.longitude!,
+          title: pg.pgName,
+          subtitle: '${pg.genderLabel} • ${pg.rent.formattedRange}',
+          pg: pg,
           onTap: () => provider.selectPg(pg),
         ),
       );
     }
 
-    return markers;
+    return pins;
   }
 
-  Set<Circle> _buildCircles(PgMapProvider provider) {
-    return <Circle>{
-      Circle(
-        circleId: const CircleId('search_radius'),
-        center: LatLng(provider.latitude, provider.longitude),
-        radius: provider.radiusKm * 1000,
-        fillColor: AppTheme.teal.withValues(alpha: 0.10),
-        strokeColor: AppTheme.teal.withValues(alpha: 0.55),
-        strokeWidth: 2,
-      ),
-    };
+  List<Marker> _buildMapLibreMarkers(
+    PgMapProvider provider,
+    List<MapPinData> pins,
+  ) {
+    return pins.map((MapPinData pin) {
+      if (pin.isUserLocation) {
+        return Marker(
+          point: Position(pin.longitude, pin.latitude),
+          size: const Size(28, 28),
+          child: Tooltip(
+            message: pin.title,
+            child: Container(
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: (pin.isDeviceGps
+                        ? const Color(0xFF2563EB)
+                        : AppTheme.teal)
+                    .withValues(alpha: 0.22),
+              ),
+              padding: const EdgeInsets.all(5),
+              child: Container(
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: pin.isDeviceGps
+                      ? const Color(0xFF2563EB)
+                      : AppTheme.teal,
+                  border: Border.all(color: Colors.white, width: 2.5),
+                  boxShadow: <BoxShadow>[
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.22),
+                      blurRadius: 4,
+                      offset: const Offset(0, 2),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      }
+
+      final PgModel pg = pin.pg!;
+      final bool isSelected = provider.selectedPg?.id == pg.id;
+      final Color markerColor = _colorForGender(pg.genderType);
+
+      return Marker(
+        point: Position(pin.longitude, pin.latitude),
+        size: isSelected ? const Size(42, 46) : const Size(36, 40),
+        alignment: Alignment.bottomCenter,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: pin.onTap,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Container(
+                width: isSelected ? 34 : 30,
+                height: isSelected ? 34 : 30,
+                decoration: BoxDecoration(
+                  color: markerColor,
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: isSelected ? AppTheme.deepBlue : Colors.white,
+                    width: isSelected ? 3 : 2,
+                  ),
+                  boxShadow: <BoxShadow>[
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.28),
+                      blurRadius: isSelected ? 8 : 4,
+                      offset: const Offset(0, 2),
+                    ),
+                  ],
+                ),
+                child: Icon(
+                  Icons.apartment_rounded,
+                  size: isSelected ? 18 : 15,
+                  color: Colors.white,
+                ),
+              ),
+              Container(
+                width: 4,
+                height: 6,
+                decoration: BoxDecoration(
+                  color: markerColor,
+                  borderRadius: const BorderRadius.vertical(
+                    bottom: Radius.circular(4),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }).toList(growable: false);
+  }
+
+  Polygon _buildRadiusPolygon(double lat, double lng, double radiusKm) {
+    const int steps = 64;
+    const double earthRadiusKm = 6371.0;
+    final double latRad = lat * math.pi / 180.0;
+    final double lngRad = lng * math.pi / 180.0;
+    final double angularDistance = radiusKm / earthRadiusKm;
+
+    final List<Position> ring = <Position>[];
+    for (int i = 0; i <= steps; i++) {
+      final double bearing = 2.0 * math.pi * i / steps;
+      final double pointLat = math.asin(
+        math.sin(latRad) * math.cos(angularDistance) +
+            math.cos(latRad) * math.sin(angularDistance) * math.cos(bearing),
+      );
+      final double pointLng = lngRad +
+          math.atan2(
+            math.sin(bearing) * math.sin(angularDistance) * math.cos(latRad),
+            math.cos(angularDistance) - math.sin(latRad) * math.sin(pointLat),
+          );
+      ring.add(
+        Position(pointLng * 180.0 / math.pi, pointLat * 180.0 / math.pi),
+      );
+    }
+
+    return Polygon(coordinates: <List<Position>>[ring]);
   }
 
   Future<void> _openManualLocationPicker(PgMapProvider provider) async {
@@ -248,7 +412,7 @@ class _MapScreenState extends State<MapScreen> {
     if (!opened && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Unable to open Google Maps directions.'),
+          content: Text('Unable to open external map directions.'),
         ),
       );
     }
@@ -257,8 +421,12 @@ class _MapScreenState extends State<MapScreen> {
   @override
   Widget build(BuildContext context) {
     final PgMapProvider provider = context.watch<PgMapProvider>();
-    final Set<Marker> markers = _buildMarkers(provider);
-    final Set<Circle> circles = _buildCircles(provider);
+    final List<MapPinData> pins = _buildPins(provider);
+    final MapCircleData radiusCircle = MapCircleData(
+      latitude: provider.latitude,
+      longitude: provider.longitude,
+      radiusKm: provider.radiusKm,
+    );
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
@@ -333,204 +501,241 @@ class _MapScreenState extends State<MapScreen> {
               children: <Widget>[
                 Positioned.fill(
                   child: widget.mapBuilder != null
-                      ? widget.mapBuilder!(context, provider, markers, circles)
-                      : GoogleMap(
-                          initialCameraPosition: CameraPosition(
-                            target: LatLng(provider.latitude, provider.longitude),
-                            zoom: _zoomForRadius(provider.radiusKm),
+                      ? widget.mapBuilder!(context, provider, pins, radiusCircle)
+                      : MapLibreMap(
+                          options: MapOptions(
+                            initStyle: kOpenFreeMapLibertyStyleUrl,
+                            initCenter:
+                                Position(provider.longitude, provider.latitude),
+                            initZoom: _zoomForRadius(provider.radiusKm),
                           ),
-                          myLocationEnabled: provider.isUsingDeviceLocation,
-                          myLocationButtonEnabled: false,
-                          zoomControlsEnabled: false,
-                          markers: markers,
-                          circles: circles,
-                          onMapCreated: (GoogleMapController controller) {
+                          onMapCreated: (MapController controller) {
                             _mapController = controller;
                             _lastLat = provider.latitude;
                             _lastLng = provider.longitude;
+                            _lastRadiusKm = provider.radiusKm;
                           },
-                          onCameraMove: (CameraPosition pos) {
-                            _cameraTarget = pos.target;
-                            final double dLat =
-                                (pos.target.latitude - provider.latitude).abs();
-                            final double dLng =
-                                (pos.target.longitude - provider.longitude)
-                                    .abs();
-                            if ((dLat > 0.005 || dLng > 0.005) && !_hasPanned) {
-                              setState(() => _hasPanned = true);
+                          onEvent: (MapEvent event) {
+                            if (event is MapEventMoveCamera) {
+                              _cameraTarget = event.camera.center;
+                              final double dLat =
+                                  (event.camera.center.lat.toDouble() -
+                                          provider.latitude)
+                                      .abs();
+                              final double dLng =
+                                  (event.camera.center.lng.toDouble() -
+                                          provider.longitude)
+                                      .abs();
+                              if ((dLat > 0.005 || dLng > 0.005) &&
+                                  !_hasPanned) {
+                                setState(() => _hasPanned = true);
+                              }
+                            } else if (event is MapEventClick) {
+                              provider.selectPg(null);
                             }
                           },
-                          onTap: (_) => provider.selectPg(null),
+                          layers: <Layer>[
+                            PolygonLayer(
+                              polygons: <Polygon>[
+                                _buildRadiusPolygon(
+                                  provider.latitude,
+                                  provider.longitude,
+                                  provider.radiusKm,
+                                ),
+                              ],
+                              color: AppTheme.teal.withValues(alpha: 0.10),
+                              outlineColor:
+                                  AppTheme.teal.withValues(alpha: 0.55),
+                            ),
+                          ],
+                          children: <Widget>[
+                            WidgetLayer(
+                              allowInteraction: true,
+                              markers: _buildMapLibreMarkers(provider, pins),
+                            ),
+                            const SourceAttribution(
+                              alignment: Alignment.bottomLeft,
+                              padding: EdgeInsets.fromLTRB(12, 0, 12, 12),
+                            ),
+                          ],
                         ),
                 ),
-          Positioned(
-            top: 12,
-            left: 16,
-            right: 16,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: <Widget>[
-                _MapControlsCard(
-                  locationLabel: provider.locationLabel,
-                  radiusKm: provider.radiusKm,
-                  radiusOptions: _radiusOptions,
-                  onChangeLocation: () => _openManualLocationPicker(provider),
-                  onRadiusChanged: provider.updateRadius,
-                ),
-                if (provider.locationIssue != null &&
-                    provider.locationMessage != null) ...<Widget>[
-                  const SizedBox(height: 8),
-                  _PermissionBanner(
-                    issue: provider.locationIssue!,
-                    message: provider.locationMessage!,
-                    onRetryPermission: () =>
-                        provider.detectCurrentLocationAndLoad(),
-                    onOpenSettings: () {
-                      if (provider.locationIssue ==
-                          LocationIssue.serviceDisabled) {
-                        provider.openLocationSettings();
-                      } else {
-                        provider.openAppSettings();
-                      }
-                    },
-                    onChooseManually: () => _openManualLocationPicker(provider),
-                  ),
-                ],
-                  if (provider.errorMessage != null) ...<Widget>[
-                    const SizedBox(height: 8),
-                    ErrorBanner(message: provider.errorMessage!),
-                  ],
-                  if (_hasPanned && _cameraTarget != null) ...<Widget>[
-                    const SizedBox(height: 10),
-                    Center(
-                      child: FilledButton.icon(
-                        onPressed: provider.isBusy
-                            ? null
-                            : () => _searchVisibleArea(provider),
-                        style: FilledButton.styleFrom(
-                          backgroundColor: AppTheme.deepBlue,
-                          foregroundColor: Colors.white,
-                          minimumSize: const Size(0, 40),
-                          padding: const EdgeInsets.symmetric(horizontal: 16),
-                        ),
-                        icon: const Icon(Icons.search_rounded, size: 18),
-                        label: const Text('Search This Area'),
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          if (widget.mapBuilder == null)
-            Positioned(
-              right: 16,
-              bottom: provider.selectedPg != null ? 210 : 96,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: <Widget>[
-                  FloatingActionButton.small(
-                    heroTag: 'map_recenter_fab',
-                    tooltip: 'Recenter Map',
-                    onPressed: () => _recenterMap(provider),
-                    backgroundColor: Colors.white,
-                    foregroundColor: AppTheme.deepBlue,
-                    child: const Icon(Icons.center_focus_strong_rounded),
-                  ),
-                  const SizedBox(height: 8),
-                  FloatingActionButton.small(
-                    heroTag: 'map_zoom_in_fab',
-                    tooltip: 'Zoom In',
-                    onPressed: () =>
-                        _mapController?.animateCamera(CameraUpdate.zoomIn()),
-                    backgroundColor: Colors.white,
-                    foregroundColor: AppTheme.deepBlue,
-                    child: const Icon(Icons.add_rounded),
-                  ),
-                  const SizedBox(height: 8),
-                  FloatingActionButton.small(
-                    heroTag: 'map_zoom_out_fab',
-                    tooltip: 'Zoom Out',
-                    onPressed: () =>
-                        _mapController?.animateCamera(CameraUpdate.zoomOut()),
-                    backgroundColor: Colors.white,
-                    foregroundColor: AppTheme.deepBlue,
-                    child: const Icon(Icons.remove_rounded),
-                  ),
-                ],
-              ),
-            ),
-          if (provider.isBusy)
-            const Positioned(
-              top: 150,
-              left: 0,
-              right: 0,
-              child: Center(
-                child: Card(
-                  child: Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: <Widget>[
-                        SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2.2),
-                        ),
-                        SizedBox(width: 10),
-                        Text('Finding nearby PGs...'),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          if (provider.selectedPg != null)
-            Positioned(
-              left: 16,
-              right: 16,
-              bottom: 16,
-              child: _SelectedPgBottomCard(
-                pg: provider.selectedPg!,
-                onClose: () => provider.selectPg(null),
-                onDirections: () =>
-                    _openDirections(provider, provider.selectedPg!),
-                onViewDetails: () => context.push(
-                  AppRoutes.pgDetailsPath(provider.selectedPg!.id),
-                ),
-              ),
-            )
-          else if (!provider.isBusy &&
-              provider.errorMessage == null &&
-              provider.nearbyPgs.isEmpty)
-            Positioned(
-              left: 16,
-              right: 16,
-              bottom: 16,
-              child: Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Row(
+                Positioned(
+                  top: 12,
+                  left: 16,
+                  right: 16,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: <Widget>[
-                      const Icon(Icons.location_searching_rounded,
-                          color: AppTheme.teal),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Text(
-                          'No PG listings found within ${provider.radiusKm.toInt()} km of ${provider.locationLabel}.',
-                          style: Theme.of(context).textTheme.bodyMedium,
+                      _MapControlsCard(
+                        locationLabel: provider.locationLabel,
+                        radiusKm: provider.radiusKm,
+                        radiusOptions: _radiusOptions,
+                        onChangeLocation: () =>
+                            _openManualLocationPicker(provider),
+                        onRadiusChanged: provider.updateRadius,
+                      ),
+                      if (provider.locationIssue != null &&
+                          provider.locationMessage != null) ...<Widget>[
+                        const SizedBox(height: 8),
+                        _PermissionBanner(
+                          issue: provider.locationIssue!,
+                          message: provider.locationMessage!,
+                          onRetryPermission: () =>
+                              provider.detectCurrentLocationAndLoad(),
+                          onOpenSettings: () {
+                            if (provider.locationIssue ==
+                                LocationIssue.serviceDisabled) {
+                              provider.openLocationSettings();
+                            } else {
+                              provider.openAppSettings();
+                            }
+                          },
+                          onChooseManually: () =>
+                              _openManualLocationPicker(provider),
                         ),
-                      ),
-                      TextButton(
-                        onPressed: () => _openManualLocationPicker(provider),
-                        child: const Text('Change'),
-                      ),
+                      ],
+                      if (provider.errorMessage != null) ...<Widget>[
+                        const SizedBox(height: 8),
+                        ErrorBanner(message: provider.errorMessage!),
+                      ],
+                      if (_hasPanned && _cameraTarget != null) ...<Widget>[
+                        const SizedBox(height: 10),
+                        Center(
+                          child: FilledButton.icon(
+                            onPressed: provider.isBusy
+                                ? null
+                                : () => _searchVisibleArea(provider),
+                            style: FilledButton.styleFrom(
+                              backgroundColor: AppTheme.deepBlue,
+                              foregroundColor: Colors.white,
+                              minimumSize: const Size(0, 40),
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 16),
+                            ),
+                            icon: const Icon(Icons.search_rounded, size: 18),
+                            label: const Text('Search This Area'),
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ),
-              ),
+                if (widget.mapBuilder == null)
+                  Positioned(
+                    right: 16,
+                    bottom: provider.selectedPg != null ? 210 : 96,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        FloatingActionButton.small(
+                          heroTag: 'map_recenter_fab',
+                          tooltip: 'Recenter Map',
+                          onPressed: () => _recenterMap(provider),
+                          backgroundColor: Colors.white,
+                          foregroundColor: AppTheme.deepBlue,
+                          child: const Icon(Icons.center_focus_strong_rounded),
+                        ),
+                        const SizedBox(height: 8),
+                        FloatingActionButton.small(
+                          heroTag: 'map_zoom_in_fab',
+                          tooltip: 'Zoom In',
+                          onPressed: () => _zoomBy(1.0),
+                          backgroundColor: Colors.white,
+                          foregroundColor: AppTheme.deepBlue,
+                          child: const Icon(Icons.add_rounded),
+                        ),
+                        const SizedBox(height: 8),
+                        FloatingActionButton.small(
+                          heroTag: 'map_zoom_out_fab',
+                          tooltip: 'Zoom Out',
+                          onPressed: () => _zoomBy(-1.0),
+                          backgroundColor: Colors.white,
+                          foregroundColor: AppTheme.deepBlue,
+                          child: const Icon(Icons.remove_rounded),
+                        ),
+                      ],
+                    ),
+                  ),
+                if (provider.isBusy)
+                  const Positioned(
+                    top: 150,
+                    left: 0,
+                    right: 0,
+                    child: Center(
+                      child: Card(
+                        child: Padding(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 10,
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: <Widget>[
+                              SizedBox(
+                                width: 18,
+                                height: 18,
+                                child:
+                                    CircularProgressIndicator(strokeWidth: 2.2),
+                              ),
+                              SizedBox(width: 10),
+                              Text('Finding nearby PGs...'),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                if (provider.selectedPg != null)
+                  Positioned(
+                    left: 16,
+                    right: 16,
+                    bottom: 16,
+                    child: _SelectedPgBottomCard(
+                      pg: provider.selectedPg!,
+                      onClose: () => provider.selectPg(null),
+                      onDirections: () =>
+                          _openDirections(provider, provider.selectedPg!),
+                      onViewDetails: () => context.push(
+                        AppRoutes.pgDetailsPath(provider.selectedPg!.id),
+                      ),
+                    ),
+                  )
+                else if (!provider.isBusy &&
+                    provider.errorMessage == null &&
+                    provider.nearbyPgs.isEmpty)
+                  Positioned(
+                    left: 16,
+                    right: 16,
+                    bottom: 16,
+                    child: Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Row(
+                          children: <Widget>[
+                            const Icon(
+                              Icons.location_searching_rounded,
+                              color: AppTheme.teal,
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Text(
+                                'No PG listings found within ${provider.radiusKm.toInt()} km of ${provider.locationLabel}.',
+                                style: Theme.of(context).textTheme.bodyMedium,
+                              ),
+                            ),
+                            TextButton(
+                              onPressed: () =>
+                                  _openManualLocationPicker(provider),
+                              child: const Text('Change'),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
             ),
-        ],
-      ),
     );
   }
 
@@ -771,12 +976,15 @@ class _PermissionBanner extends StatelessWidget {
                   TextButton(
                     onPressed: onOpenSettings,
                     child: const Text('Open Settings'),
-                  )
-                else
-                  TextButton(
-                    onPressed: onRetryPermission,
-                    child: const Text('Allow Location'),
                   ),
+                TextButton(
+                  onPressed: onRetryPermission,
+                  child: Text(
+                    issue == LocationIssue.permissionDenied
+                        ? 'Allow Location'
+                        : 'Retry',
+                  ),
+                ),
                 TextButton(
                   onPressed: onChooseManually,
                   child: const Text('Choose Manually'),
@@ -923,4 +1131,3 @@ class _SelectedPgBottomCard extends StatelessWidget {
     );
   }
 }
-

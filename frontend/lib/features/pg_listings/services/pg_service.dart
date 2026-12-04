@@ -47,6 +47,8 @@ class PgService {
 
   final ApiClient _apiClient;
 
+  ApiClient get apiClient => _apiClient;
+
   Future<PgListResult> getAllPgs({
     PgFilter filter = const PgFilter(),
     int page = 1,

@@ -172,7 +172,15 @@ class AuthProvider extends ChangeNotifier {
   }
 
   Future<bool> signInWithGoogle() async {
-    if (_isLoading || _isGoogleLoading) return false;
+    final GoogleLoginResult? result =
+        await signInWithGoogleWithFlow(requireExisting: false);
+    return result?.auth != null;
+  }
+
+  Future<GoogleLoginResult?> signInWithGoogleWithFlow({
+    bool requireExisting = true,
+  }) async {
+    if (_isLoading || _isGoogleLoading) return null;
 
     _isLoading = true;
     _isGoogleLoading = true;
@@ -182,22 +190,49 @@ class AuthProvider extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final AuthResponseModel? response =
-          await _authService.signInWithGoogle();
-      if (response == null) {
-        return false;
+      final GoogleLoginResult? result = await _authService.signInWithGoogleFlow(
+        requireExisting: requireExisting,
+      );
+      if (result == null) {
+        return null;
       }
-      _user = response.user;
-      return true;
+      if (result.auth != null) {
+        _user = result.auth!.user;
+      }
+      return result;
     } on ApiException catch (error) {
       _errorMessage = error.message;
       _fieldErrors = error.fieldErrors;
-      return false;
+      return null;
     } catch (_) {
       _errorMessage = 'Google Sign-In failed. Please try again.';
-      return false;
+      return null;
     } finally {
       _isLoading = false;
+      _isGoogleLoading = false;
+      notifyListeners();
+    }
+  }
+
+  Future<GoogleSignUpPrefill?> selectGoogleAccountForSignUp() async {
+    if (_isLoading || _isGoogleLoading) return null;
+
+    _isGoogleLoading = true;
+    _errorMessage = null;
+    _sessionNotice = null;
+    _fieldErrors = const <String, String>{};
+    notifyListeners();
+
+    try {
+      return await _authService.selectGoogleAccountForSignUp();
+    } on ApiException catch (error) {
+      _errorMessage = error.message;
+      _fieldErrors = error.fieldErrors;
+      return null;
+    } catch (_) {
+      _errorMessage = 'Google Sign-In failed. Please try again.';
+      return null;
+    } finally {
       _isGoogleLoading = false;
       notifyListeners();
     }

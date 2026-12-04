@@ -158,6 +158,8 @@ class NotificationService {
   /// foreground/background listeners, and registers the device token.
   Future<String?> initializeAndRegisterDevice({
     required void Function(Map<String, dynamic> data) onNotificationTap,
+    bool Function(Map<String, dynamic> data)? shouldSuppressForegroundNotification,
+    void Function(DailyQuoteInfo quote)? onDailyQuoteReceived,
   }) async {
     await _initLocalNotifications(onNotificationTap: onNotificationTap);
 
@@ -197,6 +199,21 @@ class NotificationService {
           fallbackBody: msg.notification?.body ?? msg.data['body']?.toString(),
         ),
       );
+      if (msg.data['type']?.toString() == 'daily_quote' &&
+          onDailyQuoteReceived != null) {
+        final DailyQuoteInfo? incomingQuote =
+            QuoteWidgetService.parseQuoteFromPayload(
+          msg.data,
+          fallbackBody: msg.notification?.body ?? msg.data['body']?.toString(),
+        );
+        if (incomingQuote != null) {
+          onDailyQuoteReceived(incomingQuote);
+        }
+      }
+      if (shouldSuppressForegroundNotification != null &&
+          shouldSuppressForegroundNotification(msg.data)) {
+        return;
+      }
       _showForegroundLocalNotification(msg);
     });
 
@@ -323,7 +340,11 @@ class NotificationService {
       }
     }
 
-    final String signature = '${data['type'] ?? ''}|${data['pgId'] ?? ''}';
+    final String targetId = data['conversationId']?.toString() ??
+        data['bookingId']?.toString() ??
+        data['pgId']?.toString() ??
+        '';
+    final String signature = '${data['type'] ?? ''}|$targetId';
     final DateTime now = DateTime.now();
     if (_lastTapSignature == signature &&
         _lastTapAt != null &&

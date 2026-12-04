@@ -96,6 +96,8 @@ class PgModel extends Equatable {
     required this.photos,
     this.isActive = true,
     this.favouritesCount = 0,
+    this.averageRating = 0,
+    this.totalReviews = 0,
     this.email,
     this.location,
     this.createdAt,
@@ -118,8 +120,38 @@ class PgModel extends Equatable {
   final List<String> photos;
   final bool isActive;
   final int favouritesCount;
+  final double averageRating;
+  final int totalReviews;
   final DateTime? createdAt;
   final double? distanceKm;
+
+  PgModel copyWithRating({
+    double? averageRating,
+    int? totalReviews,
+  }) {
+    return PgModel(
+      id: id,
+      owner: owner,
+      pgName: pgName,
+      contact: contact,
+      email: email,
+      address: address,
+      location: location,
+      rent: rent,
+      genderType: genderType,
+      sharing: sharing,
+      roomType: roomType,
+      food: food,
+      features: features,
+      photos: photos,
+      isActive: isActive,
+      favouritesCount: favouritesCount,
+      averageRating: averageRating ?? this.averageRating,
+      totalReviews: totalReviews ?? this.totalReviews,
+      createdAt: createdAt,
+      distanceKm: distanceKm,
+    );
+  }
 
   List<String> get resolvedPhotos => photos
       .map(AppConfig.resolveMediaUrl)
@@ -181,6 +213,8 @@ class PgModel extends Equatable {
           : const <String>[],
       isActive: json['isActive'] is bool ? json['isActive'] as bool : true,
       favouritesCount: (json['favouritesCount'] as num?)?.toInt() ?? 0,
+      averageRating: (json['averageRating'] as num?)?.toDouble() ?? 0.0,
+      totalReviews: (json['totalReviews'] as num?)?.toInt() ?? 0,
       createdAt: json['createdAt'] is String
           ? DateTime.tryParse(json['createdAt'] as String)
           : null,
@@ -206,6 +240,8 @@ class PgModel extends Equatable {
         photos,
         isActive,
         favouritesCount,
+        averageRating,
+        totalReviews,
         createdAt,
         distanceKm,
       ];

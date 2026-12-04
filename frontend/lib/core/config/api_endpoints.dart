@@ -28,6 +28,23 @@ class ApiEndpoints {
   static const String recommendationPreferences =
       '/recommendations/preferences';
 
+  // Reviews endpoints
+  static String reviewsByPg(String pgId) => '/reviews/pg/$pgId';
+  static String reviewById(String reviewId) => '/reviews/$reviewId';
+
+  // Bookings & enquiries endpoints
+  static const String bookings = '/bookings';
+  static const String myBookings = '/bookings/my';
+  static const String ownerBookings = '/bookings/owner';
+  static String bookingStatus(String bookingId) => '/bookings/$bookingId/status';
+
+  // Chat endpoints
+  static const String chatConversations = '/chat/conversations';
+  static String chatMessages(String conversationId) =>
+      '/chat/conversations/$conversationId/messages';
+  static String chatMarkRead(String conversationId) =>
+      '/chat/conversations/$conversationId/read';
+
   // Notifications endpoints
   static const String notifications = '/notifications';
   static const String dailyQuote = '/notifications/daily-quote';

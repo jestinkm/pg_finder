@@ -5,7 +5,6 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geolocator/geolocator.dart';
-import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:pg_finderr/core/errors/api_exception.dart';
 import 'package:pg_finderr/core/network/api_client.dart';
 import 'package:pg_finderr/features/pg_listings/models/location_preset.dart';
@@ -255,7 +254,7 @@ void main() {
       preferencesService: _InMemoryPrefs(),
     );
 
-    Set<Marker> latestMarkers = <Marker>{};
+    List<MapPinData> latestPins = <MapPinData>[];
 
     await tester.pumpWidget(
       MultiProvider(
@@ -268,10 +267,10 @@ void main() {
             mapBuilder: (
               BuildContext context,
               PgMapProvider p,
-              Set<Marker> markers,
-              Set<Circle> circles,
+              List<MapPinData> pins,
+              MapCircleData radiusCircle,
             ) {
-              latestMarkers = markers;
+              latestPins = pins;
               return Container(key: const Key('mock_map'));
             },
           ),
@@ -283,11 +282,11 @@ void main() {
 
     // Permission denied banner shown + fallback nearby PGs loaded
     expect(find.textContaining('Location permission denied'), findsOneWidget);
-    expect(latestMarkers.length, 3); // user_location + boys + girls
+    expect(latestPins.length, 3); // user_location + boys + girls
 
     // Tap Boys marker -> bottom info card renders PG details
-    final Marker boysMarker = latestMarkers.firstWhere(
-      (Marker m) => m.markerId.value == 'pg_pg_boys',
+    final MapPinData boysMarker = latestPins.firstWhere(
+      (MapPinData m) => m.id == 'pg_pg_boys',
     );
     boysMarker.onTap?.call();
     await tester.pumpAndSettle();
@@ -299,7 +298,7 @@ void main() {
     // Change search radius to 15 km -> Unisex PG marker appears
     await tester.tap(find.text('15 km'));
     await tester.pumpAndSettle();
-    expect(latestMarkers.length, 4);
+    expect(latestPins.length, 4);
 
     // Manual location change to Pune (returns empty nearby results)
     await tester.tap(find.text('Change'));
@@ -307,7 +306,7 @@ void main() {
     await tester.tap(find.text('Hinjewadi, Pune'));
     await tester.pumpAndSettle();
 
-    expect(latestMarkers.length, 1); // only center marker
+    expect(latestPins.length, 1); // only center marker
     expect(
       find.textContaining('No PG listings found within 15 km'),
       findsOneWidget,

@@ -335,6 +335,112 @@ const sendTestNotification = async (
   };
 };
 
+/**
+ * Sends a notification + FCM push to the PG owner when a user submits a
+ * booking enquiry.
+ */
+const notifyOwnerOfBookingRequest = async ({ booking, pg, user }) => {
+  const ownerId = (booking.owner?._id || booking.owner || '').toString();
+  if (!ownerId) return null;
+
+  const pgId = (pg?._id || booking.pg || '').toString();
+  const pgName = String(pg?.pgName || 'your PG').trim();
+  const seekerName = String(user?.name || 'A PG seeker').trim();
+  const moveInLabel = booking.moveInDate
+    ? new Date(booking.moveInDate).toISOString().split('T')[0]
+    : '';
+
+  const title = 'New Booking Enquiry';
+  const body = `${seekerName} sent a booking enquiry for ${pgName}${moveInLabel ? ` (Move-in: ${moveInLabel}, ${booking.duration})` : ` (${booking.duration})`}.`;
+
+  return sendNotificationToUsers({
+    userIds: [ownerId],
+    title,
+    body,
+    type: 'booking_request',
+    data: {
+      type: 'booking_request',
+      bookingId: booking._id.toString(),
+      pgId,
+      pgName,
+      seekerName,
+      status: booking.status,
+      title,
+      body,
+    },
+  });
+};
+
+/**
+ * Sends a notification + FCM push to the requesting user when an owner
+ * accepts or rejects their booking enquiry.
+ */
+const notifyUserOfBookingDecision = async ({ booking, pg }) => {
+  const userId = (booking.user?._id || booking.user || '').toString();
+  if (!userId) return null;
+
+  const pgId = (pg?._id || booking.pg || '').toString();
+  const pgName = String(pg?.pgName || 'PG stay').trim();
+  const statusLower = String(booking.status || '').toLowerCase();
+
+  const title = `Booking ${booking.status}`;
+  const body = `Your booking enquiry for ${pgName} was ${statusLower} by the PG owner.`;
+
+  return sendNotificationToUsers({
+    userIds: [userId],
+    title,
+    body,
+    type: 'booking_status',
+    data: {
+      type: 'booking_status',
+      bookingId: booking._id.toString(),
+      pgId,
+      pgName,
+      status: booking.status,
+      title,
+      body,
+    },
+  });
+};
+
+/**
+ * Sends a notification + FCM push to the recipient when a new chat message is sent.
+ */
+const notifyUserOfChatMessage = async ({
+  conversation,
+  message,
+  sender,
+  recipientId,
+  pg,
+}) => {
+  if (!recipientId) return null;
+
+  const targetUserId = recipientId.toString();
+  const senderName = String(sender?.name || 'Someone').trim();
+  const pgName = String(pg?.pgName || 'PG Listing').trim();
+  const preview = String(message?.text || '').trim().slice(0, 140);
+
+  const title = `${senderName} • ${pgName}`;
+  const body = preview || 'Sent you a message';
+
+  return sendNotificationToUsers({
+    userIds: [targetUserId],
+    title,
+    body,
+    type: 'chat_message',
+    data: {
+      type: 'chat_message',
+      conversationId: conversation._id.toString(),
+      pgId: (pg?._id || conversation.pg || '').toString(),
+      pgName,
+      senderId: (sender?._id || message.sender || '').toString(),
+      senderName,
+      title,
+      body,
+    },
+  });
+};
+
 module.exports = {
   registerDevice,
   removeDevice,
@@ -344,6 +450,9 @@ module.exports = {
   updatePreferences,
   sendNotificationToUsers,
   notifyUsersOfNewPg,
+  notifyOwnerOfBookingRequest,
+  notifyUserOfBookingDecision,
+  notifyUserOfChatMessage,
   sendTestNotification,
 };
 

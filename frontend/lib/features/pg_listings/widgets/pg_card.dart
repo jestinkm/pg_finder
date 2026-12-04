@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/app_animations.dart';
 import '../models/pg_model.dart';
 
-/// Reusable PG listing card displaying photo, rent, key attributes,
-/// favourite toggle, and View Details button.
+/// Responsive PG listing card displaying photo, rent, key attributes,
+/// animated favourite toggle, and View Details button.
 class PgCard extends StatelessWidget {
   const PgCard({
     super.key,
@@ -34,129 +35,150 @@ class PgCard extends StatelessWidget {
       margin: EdgeInsets.zero,
       child: InkWell(
         onTap: onViewDetails,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            _PgImageBanner(
-              photoUrl: pg.resolvedPhotos.isNotEmpty
-                  ? pg.resolvedPhotos.first
-                  : null,
-              genderLabel: pg.genderLabel,
-              distanceKm: pg.distanceKm,
-              isFavourite: isFavourite,
-              onToggleFavourite: onToggleFavourite,
-              height: compact ? 136 : 168,
-            ),
-            Padding(
-              padding: const EdgeInsets.all(14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Text(
-                    pg.pgName,
-                    style: textTheme.titleMedium?.copyWith(
-                      fontSize: 16.5,
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    pg.rent.formattedRange,
-                    style: const TextStyle(
-                      color: AppTheme.deepBlue,
-                      fontWeight: FontWeight.w700,
-                      fontSize: 14.5,
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  const SizedBox(height: 6),
-                  Row(
+        child: LayoutBuilder(
+          builder: (BuildContext context, BoxConstraints constraints) {
+            final bool isNarrowCard = constraints.maxWidth < 265;
+            final double contentPadding = isNarrowCard ? 12 : 14;
+
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                _PgImageBanner(
+                  photoUrl: pg.resolvedPhotos.isNotEmpty
+                      ? pg.resolvedPhotos.first
+                      : null,
+                  genderLabel: pg.genderLabel,
+                  distanceKm: pg.distanceKm,
+                  isFavourite: isFavourite,
+                  onToggleFavourite: onToggleFavourite,
+                  aspectRatio: compact ? 16 / 9 : 16 / 10,
+                ),
+                Padding(
+                  padding: EdgeInsets.all(contentPadding),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: <Widget>[
-                      const Icon(
-                        Icons.location_on_outlined,
-                        size: 16,
-                        color: AppTheme.textSecondary,
-                      ),
-                      const SizedBox(width: 4),
-                      Expanded(
-                        child: Text(
-                          pg.address,
-                          style: textTheme.bodyMedium,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
+                      Text(
+                        pg.pgName,
+                        style: textTheme.titleMedium?.copyWith(
+                          fontSize: isNarrowCard ? 15.5 : 16.5,
                         ),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
                       ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: <Widget>[
-                      _AttributeChip(
-                        icon: Icons.meeting_room_outlined,
-                        label: pg.roomType,
+                      const SizedBox(height: 4),
+                      Text(
+                        pg.rent.formattedRange,
+                        style: const TextStyle(
+                          color: AppTheme.deepBlue,
+                          fontWeight: FontWeight.w700,
+                          fontSize: 14.5,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
-                      _AttributeChip(
-                        icon: Icons.restaurant_outlined,
-                        label: pg.foodLabel,
-                      ),
-                      _AttributeChip(
-                        icon: Icons.people_outline_rounded,
-                        label: pg.sharingLabel,
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: <Widget>[
-                      Expanded(
-                        child: OutlinedButton(
-                          onPressed: onViewDetails,
-                          style: OutlinedButton.styleFrom(
-                            minimumSize: const Size.fromHeight(42),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12),
+                      const SizedBox(height: 6),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          const Padding(
+                            padding: EdgeInsets.only(top: 2),
+                            child: Icon(
+                              Icons.location_on_outlined,
+                              size: 16,
+                              color: AppTheme.textSecondary,
                             ),
                           ),
-                          child: const Text('View Details'),
-                        ),
-                      ),
-                      if (onToggleCompare != null) ...<Widget>[
-                        const SizedBox(width: 8),
-                        IconButton.filledTonal(
-                          tooltip: isCompared
-                              ? 'Remove from compare'
-                              : 'Add to compare',
-                          onPressed: onToggleCompare,
-                          style: IconButton.styleFrom(
-                            minimumSize: const Size(42, 42),
-                            backgroundColor: isCompared
-                                ? AppTheme.deepBlue
-                                : AppTheme.softTeal,
-                            foregroundColor:
-                                isCompared ? Colors.white : AppTheme.deepBlue,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12),
+                          const SizedBox(width: 4),
+                          Expanded(
+                            child: Text(
+                              pg.address,
+                              style: textTheme.bodyMedium,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
                             ),
                           ),
-                          icon: Icon(
-                            isCompared
-                                ? Icons.compare_arrows_rounded
-                                : Icons.compare_arrows_outlined,
-                            size: 20,
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: <Widget>[
+                          _AttributeChip(
+                            icon: Icons.meeting_room_outlined,
+                            label: pg.roomType,
                           ),
-                        ),
-                      ],
+                          _AttributeChip(
+                            icon: Icons.restaurant_outlined,
+                            label: pg.foodLabel,
+                          ),
+                          _AttributeChip(
+                            icon: Icons.people_outline_rounded,
+                            label: pg.sharingLabel,
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: <Widget>[
+                          Expanded(
+                            child: AnimatedPressScale(
+                              child: OutlinedButton(
+                                onPressed: onViewDetails,
+                                style: OutlinedButton.styleFrom(
+                                  minimumSize: const Size.fromHeight(42),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                  ),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                ),
+                                child: const Text(
+                                  'View Details',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            ),
+                          ),
+                          if (onToggleCompare != null) ...<Widget>[
+                            const SizedBox(width: 8),
+                            IconButton.filledTonal(
+                              tooltip: isCompared
+                                  ? 'Remove from compare'
+                                  : 'Add to compare',
+                              onPressed: onToggleCompare,
+                              style: IconButton.styleFrom(
+                                minimumSize: const Size(42, 42),
+                                backgroundColor: isCompared
+                                    ? AppTheme.deepBlue
+                                    : AppTheme.softTeal,
+                                foregroundColor: isCompared
+                                    ? Colors.white
+                                    : AppTheme.deepBlue,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                              ),
+                              icon: Icon(
+                                isCompared
+                                    ? Icons.compare_arrows_rounded
+                                    : Icons.compare_arrows_outlined,
+                                size: 20,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
                     ],
                   ),
-                ],
-              ),
-            ),
-          ],
+                ),
+              ],
+            );
+          },
         ),
       ),
     );
@@ -170,7 +192,7 @@ class _PgImageBanner extends StatelessWidget {
     required this.distanceKm,
     required this.isFavourite,
     required this.onToggleFavourite,
-    required this.height,
+    required this.aspectRatio,
   });
 
   final String? photoUrl;
@@ -178,14 +200,17 @@ class _PgImageBanner extends StatelessWidget {
   final double? distanceKm;
   final bool isFavourite;
   final VoidCallback onToggleFavourite;
-  final double height;
+  final double aspectRatio;
 
   @override
   Widget build(BuildContext context) {
     final String? resolvedPhoto = photoUrl;
-    return SizedBox(
-      height: height,
-      child: Stack(
+    final double maxBannerHeight = aspectRatio > 1.7 ? 138 : 144;
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxHeight: maxBannerHeight),
+      child: AspectRatio(
+        aspectRatio: aspectRatio,
+        child: Stack(
         fit: StackFit.expand,
         children: <Widget>[
           if (resolvedPhoto != null && resolvedPhoto.isNotEmpty)
@@ -219,42 +244,33 @@ class _PgImageBanner extends StatelessWidget {
           Positioned(
             top: 10,
             left: 10,
-            child: Row(
+            right: 54,
+            child: Wrap(
+              spacing: 6,
+              runSpacing: 6,
               children: <Widget>[
                 _OverlayBadge(
                   text: genderLabel,
                   backgroundColor: AppTheme.deepBlue.withValues(alpha: 0.88),
                 ),
-                if (distanceKm != null) ...<Widget>[
-                  const SizedBox(width: 6),
+                if (distanceKm != null)
                   _OverlayBadge(
                     text: '${distanceKm!.toStringAsFixed(1)} km',
                     backgroundColor: AppTheme.teal.withValues(alpha: 0.92),
                   ),
-                ],
               ],
             ),
           ),
           Positioned(
             top: 6,
             right: 6,
-            child: Material(
-              color: Colors.white.withValues(alpha: 0.92),
-              shape: const CircleBorder(),
-              child: IconButton(
-                onPressed: onToggleFavourite,
-                tooltip:
-                    isFavourite ? 'Remove from favourites' : 'Add to favourites',
-                icon: Icon(
-                  isFavourite
-                      ? Icons.favorite_rounded
-                      : Icons.favorite_border_rounded,
-                  color: isFavourite ? Colors.redAccent : AppTheme.deepBlue,
-                ),
-              ),
+            child: AnimatedFavouriteButton(
+              isFavourite: isFavourite,
+              onPressed: onToggleFavourite,
             ),
           ),
         ],
+      ),
       ),
     );
   }
@@ -278,7 +294,7 @@ class _PlaceholderImage extends StatelessWidget {
       child: Center(
         child: Icon(
           Icons.apartment_rounded,
-          size: 48,
+          size: 46,
           color: Colors.white.withValues(alpha: 0.85),
         ),
       ),
@@ -337,12 +353,16 @@ class _AttributeChip extends StatelessWidget {
         children: <Widget>[
           Icon(icon, size: 14, color: AppTheme.teal),
           const SizedBox(width: 4),
-          Text(
-            label,
-            style: const TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-              color: AppTheme.deepBlue,
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: AppTheme.deepBlue,
+              ),
             ),
           ),
         ],

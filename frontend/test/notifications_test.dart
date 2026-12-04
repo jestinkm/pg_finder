@@ -117,9 +117,17 @@ void main() {
     expect(toggled, isTrue);
     expect(provider.dailyQuoteEnabled, isFalse);
 
-    // Notification tap routing for new_pg
+    // Notification tap routing for pg_added and new_pg
     String? openedPgId;
     bool openedNotifications = false;
+    provider.handleNotificationData(
+      <String, dynamic>{'type': 'pg_added', 'pgId': 'pg_101'},
+      onOpenPg: (String id) => openedPgId = id,
+      onOpenNotifications: () => openedNotifications = true,
+    );
+    expect(openedPgId, 'pg_101');
+    expect(openedNotifications, isFalse);
+
     provider.handleNotificationData(
       <String, dynamic>{'type': 'new_pg', 'pgId': 'pg_99'},
       onOpenPg: (String id) => openedPgId = id,

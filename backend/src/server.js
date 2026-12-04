@@ -6,6 +6,7 @@ const {
   startDailyQuoteScheduler,
   stopDailyQuoteScheduler,
 } = require('./services/dailyQuoteScheduler');
+const { initSocketServer } = require('./services/socketService');
 const createApp = require('./app');
 
 let server;
@@ -35,6 +36,7 @@ const startServer = async () => {
 
     const app = createApp();
     server = http.createServer(app);
+    initSocketServer(server);
 
     server.listen(env.port, () => {
       console.info(

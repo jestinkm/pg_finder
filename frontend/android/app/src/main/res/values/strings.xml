@@ -7,5 +7,5 @@
     <string name="widget_heading">Daily Motivation</string>
     <string name="widget_open_app">Open App</string>
     <string name="widget_refresh_quote">Refresh daily motivation</string>
-    <string name="widget_default_quote">Believe in yourself. Every small step brings you closer to success.</string>
+    <string name="widget_default_quote">Believe in yourself. Every small step takes you closer to success.</string>
 </resources>

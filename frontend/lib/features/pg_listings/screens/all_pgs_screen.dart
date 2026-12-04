@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 
 import '../../../core/router/app_routes.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/utils/responsive.dart';
 import '../models/pg_filter_model.dart';
 import '../models/pg_model.dart';
 import '../providers/favourite_provider.dart';
@@ -63,142 +64,173 @@ class _AllPgsScreenState extends State<AllPgsScreen> {
     }
 
     return SafeArea(
-      child: Column(
-        children: <Widget>[
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 16, 20, 10),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: <Widget>[
-                Row(
+      child: LayoutBuilder(
+        builder: (BuildContext context, BoxConstraints constraints) {
+          final double horizontalPad =
+              Responsive.horizontalPadding(constraints.maxWidth);
+          final bool isCompact = Responsive.isCompact(constraints.maxWidth);
+
+          return Column(
+            children: <Widget>[
+              Padding(
+                padding: EdgeInsets.fromLTRB(
+                  horizontalPad,
+                  isCompact ? 12 : 16,
+                  horizontalPad,
+                  10,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: <Widget>[
-                    Expanded(
-                      child: Text(
-                        'All PG Listings',
-                        style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                              fontSize: 24,
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: <Widget>[
+                        Text(
+                          'All PG Listings',
+                          style: Theme.of(context)
+                              .textTheme
+                              .headlineMedium
+                              ?.copyWith(fontSize: isCompact ? 22 : 24),
+                        ),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: <Widget>[
+                            if (pgProvider.comparePgs.isNotEmpty)
+                              TextButton.icon(
+                                onPressed: () =>
+                                    context.push(AppRoutes.comparePg),
+                                icon: const Icon(
+                                  Icons.compare_arrows_rounded,
+                                  size: 18,
+                                ),
+                                label: Text(
+                                  'Compare (${pgProvider.comparePgs.length})',
+                                ),
+                              ),
+                            PopupMenuButton<String>(
+                              tooltip: 'Sort listings',
+                              initialValue: filter.sort,
+                              onSelected: (String sort) =>
+                                  pgProvider.applyFilters(
+                                filter.copyWith(sort: sort),
+                              ),
+                              itemBuilder: (_) =>
+                                  const <PopupMenuEntry<String>>[
+                                PopupMenuItem<String>(
+                                  value: 'newest',
+                                  child: Text('Newest First'),
+                                ),
+                                PopupMenuItem<String>(
+                                  value: 'rent_asc',
+                                  child: Text('Rent: Low to High'),
+                                ),
+                                PopupMenuItem<String>(
+                                  value: 'rent_desc',
+                                  child: Text('Rent: High to Low'),
+                                ),
+                              ],
+                              child: const Chip(
+                                avatar: Icon(Icons.sort_rounded, size: 18),
+                                label: Text('Sort'),
+                                backgroundColor: AppTheme.softTeal,
+                                side: BorderSide.none,
+                              ),
                             ),
-                      ),
-                    ),
-                    if (pgProvider.comparePgs.isNotEmpty)
-                      TextButton.icon(
-                        onPressed: () => context.push(AppRoutes.comparePg),
-                        icon: const Icon(Icons.compare_arrows_rounded, size: 18),
-                        label: Text('Compare (${pgProvider.comparePgs.length})'),
-                      ),
-                    PopupMenuButton<String>(
-                      tooltip: 'Sort listings',
-                      initialValue: filter.sort,
-                      onSelected: (String sort) => pgProvider.applyFilters(
-                        filter.copyWith(sort: sort),
-                      ),
-                      itemBuilder: (_) => const <PopupMenuEntry<String>>[
-                        PopupMenuItem<String>(
-                          value: 'newest',
-                          child: Text('Newest First'),
-                        ),
-                        PopupMenuItem<String>(
-                          value: 'rent_asc',
-                          child: Text('Rent: Low to High'),
-                        ),
-                        PopupMenuItem<String>(
-                          value: 'rent_desc',
-                          child: Text('Rent: High to Low'),
+                          ],
                         ),
                       ],
-                      child: Chip(
-                        avatar: const Icon(Icons.sort_rounded, size: 18),
-                        label: const Text('Sort'),
-                        backgroundColor: AppTheme.softTeal,
-                        side: BorderSide.none,
-                      ),
                     ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  children: <Widget>[
-                    Expanded(
-                      child: TextField(
-                        controller: _searchController,
-                        textInputAction: TextInputAction.search,
-                        onSubmitted: pgProvider.updateSearchQuery,
-                        decoration: InputDecoration(
-                          hintText: 'Search by PG name, area, features...',
-                          prefixIcon: const Icon(Icons.search_rounded),
-                          suffixIcon: _searchController.text.isNotEmpty
-                              ? IconButton(
-                                  tooltip: 'Clear search',
-                                  onPressed: () {
-                                    _searchController.clear();
-                                    pgProvider.updateSearchQuery('');
-                                  },
-                                  icon: const Icon(Icons.close_rounded),
-                                )
-                              : null,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Badge(
-                      isLabelVisible: filter.activeFilterCount > 0,
-                      label: Text('${filter.activeFilterCount}'),
-                      child: IconButton.filledTonal(
-                        tooltip: 'Filters',
-                        onPressed: () => _openFilterSheet(pgProvider),
-                        style: IconButton.styleFrom(
-                          minimumSize: const Size(52, 52),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(14),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: <Widget>[
+                        Expanded(
+                          child: TextField(
+                            controller: _searchController,
+                            textInputAction: TextInputAction.search,
+                            onSubmitted: pgProvider.updateSearchQuery,
+                            decoration: InputDecoration(
+                              hintText: 'Search by PG name, area, features...',
+                              prefixIcon: const Icon(Icons.search_rounded),
+                              suffixIcon: _searchController.text.isNotEmpty
+                                  ? IconButton(
+                                      tooltip: 'Clear search',
+                                      onPressed: () {
+                                        _searchController.clear();
+                                        pgProvider.updateSearchQuery('');
+                                      },
+                                      icon: const Icon(Icons.close_rounded),
+                                    )
+                                  : null,
+                            ),
                           ),
-                          backgroundColor: AppTheme.softTeal,
-                          foregroundColor: AppTheme.deepBlue,
                         ),
-                        icon: const Icon(Icons.tune_rounded),
-                      ),
+                        const SizedBox(width: 10),
+                        Badge(
+                          isLabelVisible: filter.activeFilterCount > 0,
+                          label: Text('${filter.activeFilterCount}'),
+                          child: IconButton.filledTonal(
+                            tooltip: 'Filters',
+                            onPressed: () => _openFilterSheet(pgProvider),
+                            style: IconButton.styleFrom(
+                              minimumSize: Size(isCompact ? 46 : 52, 52),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                              backgroundColor: AppTheme.softTeal,
+                              foregroundColor: AppTheme.deepBlue,
+                            ),
+                            icon: const Icon(Icons.tune_rounded),
+                          ),
+                        ),
+                      ],
                     ),
-                  ],
-                ),
-                if (filter.hasAnyFilter) ...<Widget>[
-                  const SizedBox(height: 10),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 6,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: <Widget>[
-                      if (filter.location.isNotEmpty)
-                        _activeChip('Area: ${filter.location}'),
-                      if (filter.minRent != null || filter.maxRent != null)
-                        _activeChip(
-                          'Rent: ₹${filter.minRent ?? 0} - ₹${filter.maxRent ?? 'Any'}',
-                        ),
-                      if (filter.genderType != null)
-                        _activeChip('For: ${filter.genderType}'),
-                      if (filter.roomType != null)
-                        _activeChip(filter.roomType!),
-                      if (filter.food != null)
-                        _activeChip(
-                          filter.food == 'with_food' ? 'With Food' : 'No Food',
-                        ),
-                      if (filter.sharing != null)
-                        _activeChip('${filter.sharing} Sharing'),
-                      TextButton(
-                        onPressed: () {
-                          _searchController.clear();
-                          pgProvider.clearFilters();
-                        },
-                        child: const Text('Clear All'),
+                    if (filter.hasAnyFilter) ...<Widget>[
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: <Widget>[
+                          if (filter.location.isNotEmpty)
+                            _activeChip('Area: ${filter.location}'),
+                          if (filter.minRent != null || filter.maxRent != null)
+                            _activeChip(
+                              'Rent: ₹${filter.minRent ?? 0} - ₹${filter.maxRent ?? 'Any'}',
+                            ),
+                          if (filter.genderType != null)
+                            _activeChip('For: ${filter.genderType}'),
+                          if (filter.roomType != null)
+                            _activeChip(filter.roomType!),
+                          if (filter.food != null)
+                            _activeChip(
+                              filter.food == 'with_food'
+                                  ? 'With Food'
+                                  : 'No Food',
+                            ),
+                          if (filter.sharing != null)
+                            _activeChip('${filter.sharing} Sharing'),
+                          TextButton(
+                            onPressed: () {
+                              _searchController.clear();
+                              pgProvider.clearFilters();
+                            },
+                            child: const Text('Clear All'),
+                          ),
+                        ],
                       ),
                     ],
-                  ),
-                ],
-              ],
-            ),
-          ),
-          Expanded(
-            child: _buildBody(pgProvider, favProvider),
-          ),
-        ],
+                  ],
+                ),
+              ),
+              Expanded(
+                child: _buildBody(pgProvider, favProvider),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -248,27 +280,25 @@ class _AllPgsScreenState extends State<AllPgsScreen> {
     final bool showPaginationFooter =
         pgProvider.hasMorePgs || pgProvider.isLoadingMore;
 
-    return RefreshIndicator(
-      onRefresh: () => pgProvider.loadAllPgs(),
-      child: ListView.separated(
-        padding: const EdgeInsets.fromLTRB(20, 6, 20, 24),
-        itemCount: pgs.length + (showPaginationFooter ? 1 : 0),
-        separatorBuilder: (_, __) => const SizedBox(height: 16),
-        itemBuilder: (BuildContext context, int index) {
-          if (index >= pgs.length) {
-            if (pgProvider.isLoadingMore) {
-              return const Padding(
+    final Widget? footer = !showPaginationFooter
+        ? null
+        : (pgProvider.isLoadingMore
+            ? const Padding(
                 padding: EdgeInsets.symmetric(vertical: 12),
                 child: Center(child: CircularProgressIndicator()),
-              );
-            }
-            return OutlinedButton.icon(
-              onPressed: () => pgProvider.loadMorePgs(),
-              icon: const Icon(Icons.expand_more_rounded),
-              label: const Text('Load More PGs'),
-            );
-          }
+              )
+            : OutlinedButton.icon(
+                onPressed: () => pgProvider.loadMorePgs(),
+                icon: const Icon(Icons.expand_more_rounded),
+                label: const Text('Load More PGs'),
+              ));
 
+    return RefreshIndicator(
+      onRefresh: () => pgProvider.loadAllPgs(),
+      child: ResponsiveCardListView(
+        itemCount: pgs.length,
+        footer: footer,
+        itemBuilder: (BuildContext context, int index) {
           final PgModel pg = pgs[index];
           return PgCard(
             pg: pg,
@@ -294,4 +324,3 @@ class _AllPgsScreenState extends State<AllPgsScreen> {
     );
   }
 }
-

@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 
-/// Reusable full-width Material 3 button with integrated loading indicator.
+import 'app_animations.dart';
+
+/// Reusable full-width Material 3 button with press feedback and animated
+/// loading transition.
 class PrimaryButton extends StatelessWidget {
   const PrimaryButton({
     super.key,
@@ -19,31 +22,47 @@ class PrimaryButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return FilledButton(
-      onPressed: isLoading ? null : onPressed,
-      style: backgroundColor != null
-          ? FilledButton.styleFrom(backgroundColor: backgroundColor)
-          : null,
-      child: isLoading
-          ? const SizedBox(
-              height: 22,
-              width: 22,
-              child: CircularProgressIndicator(
-                strokeWidth: 2.4,
-                color: Colors.white,
-              ),
-            )
-          : Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                if (icon != null) ...<Widget>[
-                  Icon(icon, size: 20),
-                  const SizedBox(width: 8),
-                ],
-                Text(label),
-              ],
-            ),
+    final bool enabled = !isLoading && onPressed != null;
+
+    return AnimatedPressScale(
+      enabled: enabled,
+      child: FilledButton(
+        onPressed: isLoading ? null : onPressed,
+        style: backgroundColor != null
+            ? FilledButton.styleFrom(backgroundColor: backgroundColor)
+            : null,
+        child: AnimatedSwitcher(
+          duration: const Duration(milliseconds: 180),
+          child: isLoading
+              ? const SizedBox(
+                  key: ValueKey<String>('loading'),
+                  height: 22,
+                  width: 22,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2.4,
+                    color: Colors.white,
+                  ),
+                )
+              : Row(
+                  key: ValueKey<String>('label_$label'),
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    if (icon != null) ...<Widget>[
+                      Icon(icon, size: 20),
+                      const SizedBox(width: 8),
+                    ],
+                    Flexible(
+                      child: Text(
+                        label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                ),
+        ),
+      ),
     );
   }
 }

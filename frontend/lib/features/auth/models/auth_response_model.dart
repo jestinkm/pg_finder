@@ -24,3 +24,33 @@ class AuthResponseModel {
   }
 }
 
+/// Verified Google profile claims carried into registration screens.
+class GoogleSignUpPrefill {
+  const GoogleSignUpPrefill({
+    required this.idToken,
+    required this.email,
+    this.name,
+    this.photoUrl,
+  });
+
+  final String idToken;
+  final String email;
+  final String? name;
+  final String? photoUrl;
+}
+
+/// Outcome returned when verifying Google credentials during login.
+class GoogleLoginResult {
+  const GoogleLoginResult.authenticated(this.auth)
+      : registrationRequired = false,
+        prefill = null;
+
+  const GoogleLoginResult.needsRegistration(this.prefill)
+      : auth = null,
+        registrationRequired = true;
+
+  final AuthResponseModel? auth;
+  final bool registrationRequired;
+  final GoogleSignUpPrefill? prefill;
+}
+
