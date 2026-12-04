@@ -43,43 +43,102 @@ class AppTextField extends StatefulWidget {
 }
 
 class _AppTextFieldState extends State<AppTextField> {
+  final FocusNode _focusNode = FocusNode();
   bool _obscureText = true;
+  bool _hasFocus = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _focusNode.addListener(_onFocusChange);
+  }
+
+  void _onFocusChange() {
+    if (mounted && _hasFocus != _focusNode.hasFocus) {
+      setState(() => _hasFocus = _focusNode.hasFocus);
+    }
+  }
+
+  @override
+  void dispose() {
+    _focusNode.removeListener(_onFocusChange);
+    _focusNode.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    return TextFormField(
-      controller: widget.controller,
-      keyboardType: widget.keyboardType,
-      textInputAction: widget.textInputAction,
-      validator: widget.validator,
-      obscureText: widget.isPassword ? _obscureText : false,
-      readOnly: widget.readOnly,
-      enabled: widget.enabled,
-      maxLines: widget.isPassword ? 1 : widget.maxLines,
-      onTap: widget.onTap,
-      onChanged: widget.onChanged,
-      decoration: InputDecoration(
-        labelText: widget.label,
-        hintText: widget.hintText,
-        errorText: widget.serverErrorText,
-        errorMaxLines: 2,
-        prefixIcon:
-            widget.prefixIcon != null ? Icon(widget.prefixIcon, size: 20) : null,
-        suffixIcon: widget.isPassword
-            ? IconButton(
-                onPressed: () {
-                  setState(() {
-                    _obscureText = !_obscureText;
-                  });
-                },
-                icon: Icon(
-                  _obscureText
-                      ? Icons.visibility_outlined
-                      : Icons.visibility_off_outlined,
+    final bool disableMotion = MediaQuery.disableAnimationsOf(context);
+    final bool activeFocus = _hasFocus && widget.enabled && !widget.readOnly;
+
+    return AnimatedContainer(
+      duration:
+          disableMotion ? Duration.zero : const Duration(milliseconds: 200),
+      curve: Curves.easeOutCubic,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(14),
+        boxShadow: activeFocus
+            ? <BoxShadow>[
+                BoxShadow(
+                  color: Theme.of(context)
+                      .colorScheme
+                      .primary
+                      .withValues(alpha: 0.12),
+                  blurRadius: 10,
+                  offset: const Offset(0, 3),
                 ),
-                tooltip: _obscureText ? 'Show password' : 'Hide password',
-              )
-            : widget.suffixWidget,
+              ]
+            : const <BoxShadow>[],
+      ),
+      child: TextFormField(
+        focusNode: _focusNode,
+        controller: widget.controller,
+        keyboardType: widget.keyboardType,
+        textInputAction: widget.textInputAction,
+        validator: widget.validator,
+        obscureText: widget.isPassword ? _obscureText : false,
+        readOnly: widget.readOnly,
+        enabled: widget.enabled,
+        maxLines: widget.isPassword ? 1 : widget.maxLines,
+        onTap: widget.onTap,
+        onChanged: widget.onChanged,
+        decoration: InputDecoration(
+          labelText: widget.label,
+          hintText: widget.hintText,
+          errorText: widget.serverErrorText,
+          errorMaxLines: 2,
+          prefixIcon: widget.prefixIcon != null
+              ? AnimatedScale(
+                  scale: activeFocus && !disableMotion ? 1.1 : 1.0,
+                  duration: disableMotion
+                      ? Duration.zero
+                      : const Duration(milliseconds: 180),
+                  curve: Curves.easeOutCubic,
+                  child: Icon(widget.prefixIcon, size: 20),
+                )
+              : null,
+          suffixIcon: widget.isPassword
+              ? IconButton(
+                  onPressed: () {
+                    setState(() {
+                      _obscureText = !_obscureText;
+                    });
+                  },
+                  icon: AnimatedSwitcher(
+                    duration: disableMotion
+                        ? Duration.zero
+                        : const Duration(milliseconds: 180),
+                    child: Icon(
+                      _obscureText
+                          ? Icons.visibility_outlined
+                          : Icons.visibility_off_outlined,
+                      key: ValueKey<bool>(_obscureText),
+                    ),
+                  ),
+                  tooltip: _obscureText ? 'Show password' : 'Hide password',
+                )
+              : widget.suffixWidget,
+        ),
       ),
     );
   }

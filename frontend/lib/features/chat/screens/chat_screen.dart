@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 import '../../../core/router/app_routes.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/responsive.dart';
+import '../../../core/widgets/app_animations.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../pg_listings/widgets/pg_state_views.dart';
 import '../models/chat_model.dart';
@@ -261,6 +262,7 @@ class _ChatScreenState extends State<ChatScreen> {
             Responsive.horizontalPadding(constraints.maxWidth);
         final double maxBubbleWidth =
             (constraints.maxWidth * 0.78).clamp(200.0, 480.0);
+        final bool otherTyping = chatProvider.isOtherTyping(widget.conversationId);
         final bool hasMore = chatProvider.hasMoreMessages(widget.conversationId);
         final bool showHeader = hasMore || chatProvider.isLoadingEarlier;
         final int offset = showHeader ? 1 : 0;
@@ -269,7 +271,7 @@ class _ChatScreenState extends State<ChatScreen> {
           controller: _scrollController,
           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
           padding: EdgeInsets.fromLTRB(horizontalPad, 12, horizontalPad, 12),
-          itemCount: messages.length + offset,
+          itemCount: messages.length + offset + (otherTyping ? 1 : 0),
           itemBuilder: (BuildContext context, int index) {
             if (showHeader && index == 0) {
               return Padding(
@@ -290,77 +292,89 @@ class _ChatScreenState extends State<ChatScreen> {
                 ),
               );
             }
+            if (otherTyping && index == messages.length + offset) {
+              return const FadeSlideEntrance(
+                duration: Duration(milliseconds: 200),
+                beginOffset: Offset(-0.04, 0.02),
+                child: AnimatedTypingIndicator(),
+              );
+            }
             final ChatMessageModel msg = messages[index - offset];
             final bool isMine = msg.sender.id == currentUserId;
 
-            return Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: Align(
-                alignment:
-                    isMine ? Alignment.centerRight : Alignment.centerLeft,
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(maxWidth: maxBubbleWidth),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 10,
-                    ),
-                    decoration: BoxDecoration(
-                      color: isMine ? AppTheme.deepBlue : AppTheme.surface,
-                      borderRadius: BorderRadius.only(
-                        topLeft: const Radius.circular(16),
-                        topRight: const Radius.circular(16),
-                        bottomLeft: Radius.circular(isMine ? 16 : 4),
-                        bottomRight: Radius.circular(isMine ? 4 : 16),
+            return FadeSlideEntrance(
+              key: ValueKey<String>('msg_${msg.id}'),
+              duration: const Duration(milliseconds: 220),
+              beginOffset: Offset(isMine ? 0.06 : -0.06, 0.02),
+              child: Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Align(
+                  alignment:
+                      isMine ? Alignment.centerRight : Alignment.centerLeft,
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(maxWidth: maxBubbleWidth),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 10,
                       ),
-                      border: isMine
-                          ? null
-                          : Border.all(color: AppTheme.borderColor),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      mainAxisSize: MainAxisSize.min,
-                      children: <Widget>[
-                        Align(
-                          alignment: Alignment.centerLeft,
-                          child: Text(
-                            msg.text,
-                            style: TextStyle(
-                              color:
-                                  isMine ? Colors.white : AppTheme.textPrimary,
-                              fontSize: 14.5,
-                              height: 1.4,
+                      decoration: BoxDecoration(
+                        color: isMine ? AppTheme.deepBlue : AppTheme.surface,
+                        borderRadius: BorderRadius.only(
+                          topLeft: const Radius.circular(16),
+                          topRight: const Radius.circular(16),
+                          bottomLeft: Radius.circular(isMine ? 16 : 4),
+                          bottomRight: Radius.circular(isMine ? 4 : 16),
+                        ),
+                        border: isMine
+                            ? null
+                            : Border.all(color: AppTheme.borderColor),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: Text(
+                              msg.text,
+                              style: TextStyle(
+                                color:
+                                    isMine ? Colors.white : AppTheme.textPrimary,
+                                fontSize: 14.5,
+                                height: 1.4,
+                              ),
                             ),
                           ),
-                        ),
-                        const SizedBox(height: 4),
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: <Widget>[
-                            Text(
-                              _formatMessageTime(msg.createdAt),
-                              style: TextStyle(
-                                color: isMine
-                                    ? Colors.white.withValues(alpha: 0.75)
-                                    : AppTheme.textSecondary,
-                                fontSize: 10.5,
+                          const SizedBox(height: 4),
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: <Widget>[
+                              Text(
+                                _formatMessageTime(msg.createdAt),
+                                style: TextStyle(
+                                  color: isMine
+                                      ? Colors.white.withValues(alpha: 0.75)
+                                      : AppTheme.textSecondary,
+                                  fontSize: 10.5,
+                                ),
                               ),
-                            ),
-                            if (isMine) ...<Widget>[
-                              const SizedBox(width: 4),
-                              Icon(
-                                msg.isRead
-                                    ? Icons.done_all_rounded
-                                    : Icons.done_rounded,
-                                size: 14,
-                                color: msg.isRead
-                                    ? const Color(0xFF5EEAD4)
-                                    : Colors.white.withValues(alpha: 0.7),
-                              ),
+                              if (isMine) ...<Widget>[
+                                const SizedBox(width: 4),
+                                Icon(
+                                  msg.isRead
+                                      ? Icons.done_all_rounded
+                                      : Icons.done_rounded,
+                                  size: 14,
+                                  color: msg.isRead
+                                      ? const Color(0xFF5EEAD4)
+                                      : Colors.white.withValues(alpha: 0.7),
+                                ),
+                              ],
                             ],
-                          ],
-                        ),
-                      ],
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -424,24 +438,39 @@ class _MessageComposer extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 8),
-          IconButton.filled(
-            tooltip: 'Send',
-            onPressed: isSending ? null : onSend,
-            style: IconButton.styleFrom(
-              minimumSize: const Size(46, 46),
-              backgroundColor: AppTheme.teal,
-              foregroundColor: Colors.white,
+          AnimatedPressScale(
+            enabled: !isSending,
+            child: IconButton.filled(
+              tooltip: 'Send',
+              onPressed: isSending ? null : onSend,
+              style: IconButton.styleFrom(
+                minimumSize: const Size(46, 46),
+                backgroundColor: AppTheme.teal,
+                foregroundColor: Colors.white,
+              ),
+              icon: AnimatedSwitcher(
+                duration: MediaQuery.disableAnimationsOf(context)
+                    ? Duration.zero
+                    : const Duration(milliseconds: 180),
+                transitionBuilder: (Widget child, Animation<double> anim) =>
+                    ScaleTransition(scale: anim, child: child),
+                child: isSending
+                    ? const SizedBox(
+                        key: ValueKey<String>('sending'),
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : const Icon(
+                        Icons.send_rounded,
+                        key: ValueKey<String>('send'),
+                        size: 20,
+                      ),
+              ),
             ),
-            icon: isSending
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: Colors.white,
-                    ),
-                  )
-                : const Icon(Icons.send_rounded, size: 20),
           ),
         ],
       ),

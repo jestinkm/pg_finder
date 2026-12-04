@@ -64,26 +64,34 @@ class BookingStatusChip extends StatelessWidget {
         ),
     };
 
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          Icon(icon, size: 14, color: fg),
-          const SizedBox(width: 5),
-          Text(
-            status.apiValue,
-            style: TextStyle(
-              color: fg,
-              fontSize: 12,
-              fontWeight: FontWeight.w700,
+    return AnimatedSwitcher(
+      duration: MediaQuery.disableAnimationsOf(context)
+          ? Duration.zero
+          : const Duration(milliseconds: 240),
+      transitionBuilder: (Widget child, Animation<double> animation) =>
+          ScaleTransition(scale: animation, child: child),
+      child: Container(
+        key: ValueKey<BookingStatus>(status),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        decoration: BoxDecoration(
+          color: bg,
+          borderRadius: BorderRadius.circular(20),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Icon(icon, size: 14, color: fg),
+            const SizedBox(width: 5),
+            Text(
+              status.apiValue,
+              style: TextStyle(
+                color: fg,
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -97,6 +105,7 @@ class BookingEnquiryCard extends StatelessWidget {
     super.key,
     required this.booking,
     required this.isOwnerView,
+    this.isHighlighted = false,
     this.isUpdating = false,
     this.onViewPg,
     this.onCancel,
@@ -106,6 +115,7 @@ class BookingEnquiryCard extends StatelessWidget {
 
   final BookingModel booking;
   final bool isOwnerView;
+  final bool isHighlighted;
   final bool isUpdating;
   final VoidCallback? onViewPg;
   final VoidCallback? onCancel;
@@ -119,6 +129,12 @@ class BookingEnquiryCard extends StatelessWidget {
     return Card(
       margin: EdgeInsets.zero,
       clipBehavior: Clip.antiAlias,
+      shape: isHighlighted
+          ? RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(18),
+              side: const BorderSide(color: AppTheme.teal, width: 2),
+            )
+          : null,
       child: LayoutBuilder(
         builder: (BuildContext context, BoxConstraints constraints) {
           final bool isNarrow = constraints.maxWidth < 300;
@@ -320,10 +336,33 @@ class BookingEnquiryCard extends StatelessWidget {
                     ),
                   ),
                 ],
-                if (booking.isPending || onViewPg != null) ...<Widget>[
-                  const SizedBox(height: 14),
-                  _buildActions(isNarrow),
-                ],
+                AnimatedSize(
+                  duration: MediaQuery.disableAnimationsOf(context)
+                      ? Duration.zero
+                      : const Duration(milliseconds: 220),
+                  curve: Curves.easeOutCubic,
+                  alignment: Alignment.topCenter,
+                  child: AnimatedSwitcher(
+                    duration: MediaQuery.disableAnimationsOf(context)
+                        ? Duration.zero
+                        : const Duration(milliseconds: 200),
+                    switchInCurve: Curves.easeOutCubic,
+                    switchOutCurve: Curves.easeInCubic,
+                    child: (booking.isPending || onViewPg != null)
+                        ? Padding(
+                            key: ValueKey<String>(
+                              'actions_${booking.id}_${booking.status.apiValue}_$isOwnerView',
+                            ),
+                            padding: const EdgeInsets.only(top: 14),
+                            child: _buildActions(isNarrow),
+                          )
+                        : SizedBox.shrink(
+                            key: ValueKey<String>(
+                              'actions_empty_${booking.id}_${booking.status.apiValue}',
+                            ),
+                          ),
+                  ),
+                ),
               ],
             ),
           );
@@ -541,6 +580,7 @@ class _BookingEnquirySheetState extends State<BookingEnquirySheet> {
 
   DateTime? _moveInDate;
   String? _localError;
+  bool _submitted = false;
 
   static const List<String> _durationPresets = <String>[
     '1 month',
@@ -602,7 +642,12 @@ class _BookingEnquirySheetState extends State<BookingEnquirySheet> {
 
     if (!mounted) return;
     if (ok) {
-      Navigator.of(context).pop(true);
+      setState(() => _submitted = true);
+      final int delayMs = MediaQuery.disableAnimationsOf(context) ? 120 : 380;
+      await Future<void>.delayed(Duration(milliseconds: delayMs));
+      if (mounted && (ModalRoute.of(context)?.isCurrent ?? false)) {
+        Navigator.of(context).pop(true);
+      }
     } else {
       setState(() {
         _localError =
@@ -726,26 +771,169 @@ class _BookingEnquirySheetState extends State<BookingEnquirySheet> {
                 ),
               ),
               const SizedBox(height: 16),
-              FilledButton.icon(
-                onPressed: provider.isSubmitting ? null : _submit,
-                icon: provider.isSubmitting
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2.2,
-                          color: Colors.white,
+              AnimatedSwitcher(
+                duration: MediaQuery.disableAnimationsOf(context)
+                    ? Duration.zero
+                    : const Duration(milliseconds: 240),
+                transitionBuilder: (Widget child, Animation<double> anim) =>
+                    ScaleTransition(scale: anim, child: child),
+                child: _submitted
+                    ? Container(
+                        key: const ValueKey<String>('enquiry_submitted'),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 14,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppTheme.softTeal,
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(
+                            color: AppTheme.teal.withValues(alpha: 0.4),
+                          ),
+                        ),
+                        child: const Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: <Widget>[
+                            Icon(
+                              Icons.check_circle_rounded,
+                              color: AppTheme.teal,
+                              size: 22,
+                            ),
+                            SizedBox(width: 8),
+                            Text(
+                              'Enquiry Sent!',
+                              style: TextStyle(
+                                color: AppTheme.deepBlue,
+                                fontWeight: FontWeight.w700,
+                                fontSize: 15,
+                              ),
+                            ),
+                          ],
                         ),
                       )
-                    : const Icon(Icons.send_rounded, size: 18),
-                label: Text(
-                  provider.isSubmitting ? 'Submitting...' : 'Send Enquiry',
-                ),
+                    : AnimatedPressScale(
+                        key: const ValueKey<String>('enquiry_submit_btn'),
+                        enabled: !provider.isSubmitting,
+                        child: FilledButton.icon(
+                          onPressed: provider.isSubmitting ? null : _submit,
+                          icon: provider.isSubmitting
+                              ? const SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2.2,
+                                    color: Colors.white,
+                                  ),
+                                )
+                              : const Icon(Icons.send_rounded, size: 18),
+                          label: Text(
+                            provider.isSubmitting
+                                ? 'Submitting...'
+                                : 'Send Enquiry',
+                          ),
+                        ),
+                      ),
               ),
             ],
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Result returned from [BookingResponseDialog] when an owner confirms an
+/// Accept or Reject action.
+class BookingResponseResult {
+  const BookingResponseResult({this.note = ''});
+
+  final String note;
+}
+
+/// Lifecycle-safe confirmation dialog for accepting or rejecting a booking
+/// enquiry. Owns and disposes its [TextEditingController] inside [State.dispose]
+/// after the dialog route has completely exited.
+class BookingResponseDialog extends StatefulWidget {
+  const BookingResponseDialog({
+    super.key,
+    required this.booking,
+    required this.accept,
+  });
+
+  final BookingModel booking;
+  final bool accept;
+
+  static Future<BookingResponseResult?> show(
+    BuildContext context, {
+    required BookingModel booking,
+    required bool accept,
+  }) {
+    return showDialog<BookingResponseResult>(
+      context: context,
+      builder: (_) => BookingResponseDialog(
+        booking: booking,
+        accept: accept,
+      ),
+    );
+  }
+
+  @override
+  State<BookingResponseDialog> createState() => _BookingResponseDialogState();
+}
+
+class _BookingResponseDialogState extends State<BookingResponseDialog> {
+  final TextEditingController _noteController = TextEditingController();
+
+  @override
+  void dispose() {
+    _noteController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bool accept = widget.accept;
+    return AlertDialog(
+      title: Text(accept ? 'Accept Booking Enquiry' : 'Reject Booking Enquiry'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Text(
+              accept
+                  ? 'Accept ${widget.booking.user.name}\'s enquiry for "${widget.booking.pg.pgName}"?'
+                  : 'Reject ${widget.booking.user.name}\'s enquiry for "${widget.booking.pg.pgName}"?',
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _noteController,
+              maxLines: 2,
+              maxLength: 300,
+              decoration: const InputDecoration(
+                labelText: 'Note for applicant (optional)',
+                hintText: 'e.g. Visit tomorrow at 11 AM or room unavailable',
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: <Widget>[
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(
+            BookingResponseResult(note: _noteController.text),
+          ),
+          style: FilledButton.styleFrom(
+            backgroundColor: accept ? AppTheme.teal : AppTheme.errorColor,
+            minimumSize: const Size(92, 40),
+          ),
+          child: Text(accept ? 'Accept' : 'Reject'),
+        ),
+      ],
     );
   }
 }

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
+import '../../../core/router/app_router.dart';
 import '../../../core/router/app_routes.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/responsive.dart';
@@ -104,9 +105,10 @@ class OwnerHomeScreen extends StatelessWidget {
     final OwnerPgProvider ownerProvider = context.read<OwnerPgProvider>();
     final NotificationProvider notificationProvider =
         context.read<NotificationProvider>();
+    final ScaffoldMessengerState? messenger =
+        ScaffoldMessenger.maybeOf(context);
 
     await notificationProvider.removeDeviceOnLogout();
-    await authProvider.logout();
     ownerProvider.reset();
     notificationProvider.reset();
     try {
@@ -115,12 +117,15 @@ class OwnerHomeScreen extends StatelessWidget {
         context.read<ChatProvider>().reset();
       }
     } catch (_) {}
+    await authProvider.logout();
 
-    if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
+    if (messenger != null && messenger.mounted) {
+      messenger.showSnackBar(
         const SnackBar(content: Text('Logged out successfully')),
       );
-      context.go(AppRoutes.welcome);
+    }
+    if (context.mounted) {
+      AppRouter.navigateIfNeeded(context, AppRoutes.login);
     }
   }
 
@@ -150,9 +155,8 @@ class OwnerHomeScreen extends StatelessWidget {
           IconButton(
             tooltip: 'Messages',
             onPressed: () => context.push(AppRoutes.conversations),
-            icon: Badge(
-              isLabelVisible: (chatProvider?.totalUnreadCount ?? 0) > 0,
-              label: Text('${chatProvider?.totalUnreadCount ?? 0}'),
+            icon: AnimatedNotificationBadge(
+              count: chatProvider?.totalUnreadCount ?? 0,
               child: const Icon(Icons.chat_bubble_outline_rounded),
             ),
           ),
@@ -401,36 +405,46 @@ class OwnerHomeScreen extends StatelessWidget {
                         itemBuilder: (BuildContext context, int index) {
                           if (!twoColumn) {
                             final PgModel pg = recentListings[index];
-                            return _buildOwnerCard(
-                              context,
-                              ownerProvider,
-                              pg,
+                            return FadeSlideEntrance(
+                              delay: Duration(
+                                milliseconds: 40 * index.clamp(0, 5),
+                              ),
+                              child: _buildOwnerCard(
+                                context,
+                                ownerProvider,
+                                pg,
+                              ),
                             );
                           }
 
                           final int first = index * 2;
                           final int second = first + 1;
-                          return Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: <Widget>[
-                              Expanded(
-                                child: _buildOwnerCard(
-                                  context,
-                                  ownerProvider,
-                                  recentListings[first],
+                          return FadeSlideEntrance(
+                            delay: Duration(
+                              milliseconds: 40 * index.clamp(0, 5),
+                            ),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: <Widget>[
+                                Expanded(
+                                  child: _buildOwnerCard(
+                                    context,
+                                    ownerProvider,
+                                    recentListings[first],
+                                  ),
                                 ),
-                              ),
-                              const SizedBox(width: 16),
-                              Expanded(
-                                child: second < recentListings.length
-                                    ? _buildOwnerCard(
-                                        context,
-                                        ownerProvider,
-                                        recentListings[second],
-                                      )
-                                    : const SizedBox.shrink(),
-                              ),
-                            ],
+                                const SizedBox(width: 16),
+                                Expanded(
+                                  child: second < recentListings.length
+                                      ? _buildOwnerCard(
+                                          context,
+                                          ownerProvider,
+                                          recentListings[second],
+                                        )
+                                      : const SizedBox.shrink(),
+                                ),
+                              ],
+                            ),
                           );
                         },
                       ),
@@ -508,11 +522,15 @@ class OwnerHomeScreen extends StatelessWidget {
     OwnerPgProvider ownerProvider,
     PgModel pg,
   ) {
+    final String tag = 'owner_recent_${pg.id}';
     return OwnerPgCard(
       pg: pg,
+      heroTag: tag,
       isDeleting: ownerProvider.deletingPgId == pg.id,
       isTogglingStatus: ownerProvider.togglingStatusPgId == pg.id,
-      onViewDetails: () => context.push(AppRoutes.pgDetailsPath(pg.id)),
+      onViewDetails: () => context.push(
+        AppRoutes.pgDetailsPath(pg.id, heroTag: tag),
+      ),
       onToggleActive: () => _toggleStatus(context, ownerProvider, pg),
       onEdit: () => context.push(AppRoutes.ownerEditPg, extra: pg),
       onDelete: () => _confirmDelete(context, ownerProvider, pg),
@@ -844,15 +862,32 @@ class _OwnerBookingRequestsSection extends StatelessWidget {
 
   final BookingProvider bookingProvider;
 
+  Future<void> _openAllBookings(BuildContext context) async {
+    await context.push(AppRoutes.ownerBookings);
+    if (context.mounted) {
+      await bookingProvider.loadOwnerBookings();
+    }
+  }
+
   Future<void> _respond(
     BuildContext context,
     BookingModel item, {
     required bool accept,
   }) async {
+    if (!item.isPending || bookingProvider.updatingBookingId != null) return;
+
+    final BookingResponseResult? result = await BookingResponseDialog.show(
+      context,
+      booking: item,
+      accept: accept,
+    );
+    if (result == null || !context.mounted) return;
+
     final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
     final bool ok = await bookingProvider.respondToBooking(
       bookingId: item.id,
       accept: accept,
+      ownerResponseNote: result.note,
     );
     if (!context.mounted) return;
     messenger.showSnackBar(
@@ -862,7 +897,8 @@ class _OwnerBookingRequestsSection extends StatelessWidget {
               ? (accept
                   ? 'Booking enquiry accepted'
                   : 'Booking enquiry rejected')
-              : (bookingProvider.actionError ?? 'Unable to update status'),
+              : (bookingProvider.actionError ??
+                  'Unable to update booking status'),
         ),
         backgroundColor: ok ? null : AppTheme.errorColor,
       ),
@@ -871,7 +907,8 @@ class _OwnerBookingRequestsSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final List<BookingModel> pending = bookingProvider.pendingOwnerBookings;
+    final List<BookingModel> dashboardBookings =
+        bookingProvider.dashboardOwnerBookings;
     final BookingCounts counts = bookingProvider.ownerCounts;
 
     return Column(
@@ -912,7 +949,7 @@ class _OwnerBookingRequestsSection extends StatelessWidget {
               ),
             ),
             TextButton(
-              onPressed: () => context.push(AppRoutes.ownerBookings),
+              onPressed: () => _openAllBookings(context),
               child: Text(counts.total > 0 ? 'View All (${counts.total})' : 'Open'),
             ),
           ],
@@ -954,23 +991,21 @@ class _OwnerBookingRequestsSection extends StatelessWidget {
               ),
             ),
           )
-        else if (pending.isEmpty)
+        else if (dashboardBookings.isEmpty)
           Card(
             margin: EdgeInsets.zero,
             child: ListTile(
-              onTap: () => context.push(AppRoutes.ownerBookings),
+              onTap: () => _openAllBookings(context),
               leading: const CircleAvatar(
                 backgroundColor: AppTheme.softTeal,
                 child: Icon(Icons.inbox_outlined, color: AppTheme.teal),
               ),
               title: const Text(
-                'No pending booking requests',
+                'No booking requests yet',
                 style: TextStyle(fontWeight: FontWeight.w600),
               ),
-              subtitle: Text(
-                counts.total > 0
-                    ? '${counts.total} total request(s) in your history.'
-                    : 'Seeker booking enquiries for your PGs will appear here.',
+              subtitle: const Text(
+                'Seeker booking enquiries for your PGs will appear here.',
               ),
               trailing: const Icon(Icons.arrow_forward_ios_rounded, size: 16),
             ),
@@ -979,30 +1014,45 @@ class _OwnerBookingRequestsSection extends StatelessWidget {
           Column(
             children: <Widget>[
               for (int index = 0;
-                  index < (pending.length > 2 ? 2 : pending.length);
+                  index <
+                      (dashboardBookings.length > 3
+                          ? 3
+                          : dashboardBookings.length);
                   index++) ...<Widget>[
                 BookingEnquiryCard(
-                  booking: pending[index],
+                  key: ValueKey<String>(
+                    'owner_home_booking_${dashboardBookings[index].id}',
+                  ),
+                  booking: dashboardBookings[index],
                   isOwnerView: true,
-                  isUpdating:
-                      bookingProvider.updatingBookingId == pending[index].id,
-                  onViewPg: pending[index].pg.id.isNotEmpty
+                  isUpdating: bookingProvider.updatingBookingId ==
+                      dashboardBookings[index].id,
+                  onViewPg: dashboardBookings[index].pg.id.isNotEmpty
                       ? () => context.push(
-                            AppRoutes.pgDetailsPath(pending[index].pg.id),
+                            AppRoutes.pgDetailsPath(
+                              dashboardBookings[index].pg.id,
+                            ),
                           )
                       : null,
-                  onAccept: () => _respond(
-                    context,
-                    pending[index],
-                    accept: true,
-                  ),
-                  onReject: () => _respond(
-                    context,
-                    pending[index],
-                    accept: false,
-                  ),
+                  onAccept: dashboardBookings[index].isPending
+                      ? () => _respond(
+                            context,
+                            dashboardBookings[index],
+                            accept: true,
+                          )
+                      : null,
+                  onReject: dashboardBookings[index].isPending
+                      ? () => _respond(
+                            context,
+                            dashboardBookings[index],
+                            accept: false,
+                          )
+                      : null,
                 ),
-                if (index < (pending.length > 2 ? 1 : pending.length - 1))
+                if (index <
+                    (dashboardBookings.length > 3
+                        ? 2
+                        : dashboardBookings.length - 1))
                   const SizedBox(height: 12),
               ],
             ],

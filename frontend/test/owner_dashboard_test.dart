@@ -5,8 +5,13 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pg_finderr/app.dart';
+import 'package:pg_finderr/core/constants/user_role.dart';
 import 'package:pg_finderr/core/network/api_client.dart';
+import 'package:pg_finderr/features/auth/models/user_model.dart';
 import 'package:pg_finderr/features/auth/services/token_storage_service.dart';
+import 'package:pg_finderr/features/bookings/models/booking_model.dart';
+import 'package:pg_finderr/features/bookings/providers/booking_provider.dart';
+import 'package:pg_finderr/features/bookings/services/booking_service.dart';
 
 class _InMemoryTokenStorage extends TokenStorageService {
   String? token;
@@ -275,6 +280,287 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Owner Profile'), findsOneWidget);
     expect(find.text('Suresh Nair'), findsOneWidget);
+  });
+
+  testWidgets(
+      'Owner booking UI updates by status, hides action buttons after accept, and handles dialog lifecycle safely',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 2.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final _InMemoryTokenStorage storage = _InMemoryTokenStorage()
+      ..token = 'jwt_owner_token';
+    String b1Status = 'Pending';
+    int statusUpdateCalls = 0;
+
+    final Dio dio = Dio(BaseOptions(baseUrl: 'http://10.0.2.2:5000/api'));
+    dio.httpClientAdapter = _MockAdapter((RequestOptions options) {
+      if (options.path == '/auth/me') {
+        return _json(<String, dynamic>{
+          'success': true,
+          'data': <String, dynamic>{
+            'user': <String, dynamic>{
+              '_id': 'o1',
+              'name': 'Suresh Nair',
+              'email': 'suresh@example.com',
+              'phone': '8765432109',
+              'address': 'Bengaluru',
+              'role': 'owner',
+            },
+          },
+        }, 200);
+      }
+      if (options.path == '/pgs/my-listings') {
+        return _json(<String, dynamic>{
+          'success': true,
+          'data': <String, dynamic>{
+            'pgs': <Map<String, dynamic>>[],
+            'stats': <String, dynamic>{
+              'totalListings': 0,
+              'activeListings': 0,
+              'totalFavourites': 0,
+            },
+          },
+        }, 200);
+      }
+      if (options.path == '/bookings/owner') {
+        return _json(<String, dynamic>{
+          'success': true,
+          'data': <String, dynamic>{
+            'bookings': <Map<String, dynamic>>[
+              <String, dynamic>{
+                '_id': 'b1',
+                'pg': <String, dynamic>{
+                  '_id': 'pg1',
+                  'pgName': 'Existing Royal PG',
+                  'address': 'HSR Layout',
+                },
+                'user': <String, dynamic>{
+                  '_id': 'u1',
+                  'name': 'Aarav',
+                  'phone': '9999999991',
+                },
+                'owner': <String, dynamic>{'_id': 'o1', 'name': 'Suresh Nair'},
+                'moveInDate': '2026-12-10T00:00:00.000Z',
+                'duration': '6 months',
+                'message': 'Interested in a room',
+                'status': b1Status,
+              },
+              <String, dynamic>{
+                '_id': 'b2',
+                'pg': <String, dynamic>{
+                  '_id': 'pg1',
+                  'pgName': 'Existing Royal PG',
+                  'address': 'HSR Layout',
+                },
+                'user': <String, dynamic>{
+                  '_id': 'u2',
+                  'name': 'Meera',
+                  'phone': '9999999992',
+                },
+                'owner': <String, dynamic>{'_id': 'o1', 'name': 'Suresh Nair'},
+                'moveInDate': '2026-12-12T00:00:00.000Z',
+                'duration': '3 months',
+                'message': 'Checking availability',
+                'status': 'Rejected',
+              },
+              <String, dynamic>{
+                '_id': 'b3',
+                'pg': <String, dynamic>{
+                  '_id': 'pg1',
+                  'pgName': 'Existing Royal PG',
+                  'address': 'HSR Layout',
+                },
+                'user': <String, dynamic>{
+                  '_id': 'u3',
+                  'name': 'Rohan',
+                  'phone': '9999999993',
+                },
+                'owner': <String, dynamic>{'_id': 'o1', 'name': 'Suresh Nair'},
+                'moveInDate': '2026-12-14T00:00:00.000Z',
+                'duration': '1 month',
+                'message': 'Plan changed',
+                'status': 'Cancelled',
+              },
+            ],
+            'counts': <String, dynamic>{
+              'total': 3,
+              'pending': b1Status == 'Pending' ? 1 : 0,
+              'accepted': b1Status == 'Accepted' ? 1 : 0,
+              'rejected': 1,
+              'cancelled': 1,
+            },
+          },
+        }, 200);
+      }
+      if (options.path == '/bookings/b1/status') {
+        statusUpdateCalls++;
+        b1Status = 'Accepted';
+        return _json(<String, dynamic>{
+          'success': true,
+          'data': <String, dynamic>{
+            'booking': <String, dynamic>{
+              '_id': 'b1',
+              'pg': <String, dynamic>{
+                '_id': 'pg1',
+                'pgName': 'Existing Royal PG',
+                'address': 'HSR Layout',
+              },
+              'user': <String, dynamic>{
+                '_id': 'u1',
+                'name': 'Aarav',
+                'phone': '9999999991',
+              },
+              'owner': <String, dynamic>{'_id': 'o1', 'name': 'Suresh Nair'},
+              'moveInDate': '2026-12-10T00:00:00.000Z',
+              'duration': '6 months',
+              'message': 'Interested in a room',
+              'ownerResponseNote': 'See you tomorrow',
+              'status': 'Accepted',
+            },
+          },
+        }, 200);
+      }
+      return _json(
+        <String, dynamic>{'success': true, 'data': <String, dynamic>{}},
+        200,
+      );
+    });
+
+    await tester.pumpWidget(
+      PgFinderApp(
+        apiClient: ApiClient(dio: dio),
+        tokenStorageService: storage,
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 1300));
+    await tester.pumpAndSettle();
+
+    await tester.dragUntilVisible(
+      find.text('View All (3)'),
+      find.byType(CustomScrollView).first,
+      const Offset(0, -300),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Pending'), findsOneWidget);
+    expect(find.text('Rejected'), findsOneWidget);
+    expect(find.text('Cancelled'), findsOneWidget);
+    expect(find.text('Accept'), findsOneWidget);
+    expect(find.text('Reject'), findsOneWidget);
+
+    await tester.ensureVisible(find.text('Accept'));
+    await tester.tap(find.text('Accept'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(TextField).first, 'See you tomorrow');
+    await tester.tap(find.widgetWithText(FilledButton, 'Accept'));
+    await tester.pumpAndSettle();
+
+    expect(statusUpdateCalls, 1);
+    expect(find.text('Accepted'), findsWidgets);
+    expect(find.text('Rejected'), findsWidgets);
+    expect(find.text('Cancelled'), findsWidgets);
+    expect(find.text('Accept'), findsNothing);
+    expect(find.text('Reject'), findsNothing);
+
+    await tester.drag(
+      find.byType(CustomScrollView).first,
+      const Offset(0, 450),
+    );
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('View All (3)'));
+    await tester.tap(find.text('View All (3)'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Accepted'), findsWidgets);
+    expect(find.text('Rejected'), findsWidgets);
+    expect(find.text('Cancelled'), findsWidgets);
+    expect(find.text('Accept'), findsNothing);
+    expect(find.text('Reject'), findsNothing);
+  });
+
+  test('BookingProvider prevents re-updating and syncs stale backend status with friendly error',
+      () async {
+    String serverStatus = 'Accepted';
+    int patchCalls = 0;
+
+    final Dio dio = Dio(BaseOptions(baseUrl: 'http://10.0.2.2:5000/api'));
+    dio.httpClientAdapter = _MockAdapter((RequestOptions options) {
+      if (options.path == '/bookings/owner') {
+        return _json(<String, dynamic>{
+          'success': true,
+          'data': <String, dynamic>{
+            'bookings': <Map<String, dynamic>>[
+              <String, dynamic>{
+                '_id': 'b1',
+                'pg': <String, dynamic>{'_id': 'pg1', 'pgName': 'PG'},
+                'user': <String, dynamic>{'_id': 'u1', 'name': 'User'},
+                'owner': <String, dynamic>{'_id': 'o1', 'name': 'Owner'},
+                'moveInDate': '2026-12-10T00:00:00.000Z',
+                'duration': '6 months',
+                'status': serverStatus,
+              },
+            ],
+            'counts': <String, dynamic>{
+              'total': 1,
+              'pending': serverStatus == 'Pending' ? 1 : 0,
+              'accepted': serverStatus == 'Accepted' ? 1 : 0,
+              'rejected': 0,
+              'cancelled': 0,
+            },
+          },
+        }, 200);
+      }
+      if (options.path == '/bookings/b1/status') {
+        patchCalls++;
+        return _json(<String, dynamic>{
+          'success': false,
+          'statusCode': 400,
+          'message': 'Cannot update a booking that is already Accepted',
+        }, 400);
+      }
+      return _json(<String, dynamic>{'success': true}, 200);
+    });
+
+    final BookingProvider provider = BookingProvider(
+      bookingService: BookingService(ApiClient(dio: dio)),
+    );
+    serverStatus = 'Pending';
+    await provider.initForUser(
+      const UserModel(
+        id: 'o1',
+        name: 'Owner',
+        email: 'o@example.com',
+        phone: '9876543210',
+        role: UserRole.owner,
+      ),
+    );
+    expect(provider.ownerBookings.single.status, BookingStatus.pending);
+
+    // Server already accepted on another device; provider syncs and sets friendly message
+    serverStatus = 'Accepted';
+    final bool ok = await provider.respondToBooking(
+      bookingId: 'b1',
+      accept: true,
+    );
+    expect(ok, isFalse);
+    expect(patchCalls, 1);
+    expect(provider.ownerBookings.single.status, BookingStatus.accepted);
+    expect(
+      provider.actionError,
+      'This booking enquiry has already been accepted.',
+    );
+
+    // Subsequent local attempt is blocked without calling PATCH again
+    final bool secondOk = await provider.respondToBooking(
+      bookingId: 'b1',
+      accept: false,
+    );
+    expect(secondOk, isFalse);
+    expect(patchCalls, 1);
   });
 }
 

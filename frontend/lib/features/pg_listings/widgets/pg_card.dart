@@ -16,6 +16,7 @@ class PgCard extends StatelessWidget {
     this.isCompared = false,
     this.onToggleCompare,
     this.compact = false,
+    this.heroTag,
   });
 
   final PgModel pg;
@@ -25,6 +26,7 @@ class PgCard extends StatelessWidget {
   final bool isCompared;
   final VoidCallback? onToggleCompare;
   final bool compact;
+  final String? heroTag;
 
   @override
   Widget build(BuildContext context) {
@@ -53,6 +55,7 @@ class PgCard extends StatelessWidget {
                   isFavourite: isFavourite,
                   onToggleFavourite: onToggleFavourite,
                   aspectRatio: compact ? 16 / 9 : 16 / 10,
+                  heroTag: heroTag,
                 ),
                 Padding(
                   padding: EdgeInsets.all(contentPadding),
@@ -193,6 +196,7 @@ class _PgImageBanner extends StatelessWidget {
     required this.isFavourite,
     required this.onToggleFavourite,
     required this.aspectRatio,
+    this.heroTag,
   });
 
   final String? photoUrl;
@@ -201,11 +205,45 @@ class _PgImageBanner extends StatelessWidget {
   final bool isFavourite;
   final VoidCallback onToggleFavourite;
   final double aspectRatio;
+  final String? heroTag;
 
   @override
   Widget build(BuildContext context) {
     final String? resolvedPhoto = photoUrl;
     final double maxBannerHeight = aspectRatio > 1.7 ? 138 : 144;
+    final Widget imageWidget = (resolvedPhoto != null && resolvedPhoto.isNotEmpty)
+        ? Image.network(
+            resolvedPhoto,
+            fit: BoxFit.cover,
+            frameBuilder: (
+              BuildContext context,
+              Widget child,
+              int? frame,
+              bool wasSynchronouslyLoaded,
+            ) {
+              if (wasSynchronouslyLoaded ||
+                  MediaQuery.disableAnimationsOf(context)) {
+                return child;
+              }
+              return AnimatedOpacity(
+                opacity: frame == null ? 0.0 : 1.0,
+                duration: const Duration(milliseconds: 240),
+                curve: Curves.easeOut,
+                child: child,
+              );
+            },
+            loadingBuilder: (
+              BuildContext context,
+              Widget child,
+              ImageChunkEvent? loadingProgress,
+            ) {
+              if (loadingProgress == null) return child;
+              return const PgShimmerBox(height: double.infinity, borderRadius: 0);
+            },
+            errorBuilder: (_, __, ___) => _PlaceholderImage(),
+          )
+        : _PlaceholderImage();
+
     return ConstrainedBox(
       constraints: BoxConstraints(maxHeight: maxBannerHeight),
       child: AspectRatio(
@@ -213,34 +251,10 @@ class _PgImageBanner extends StatelessWidget {
         child: Stack(
         fit: StackFit.expand,
         children: <Widget>[
-          if (resolvedPhoto != null && resolvedPhoto.isNotEmpty)
-            Image.network(
-              resolvedPhoto,
-              fit: BoxFit.cover,
-              loadingBuilder: (
-                BuildContext context,
-                Widget child,
-                ImageChunkEvent? loadingProgress,
-              ) {
-                if (loadingProgress == null) return child;
-                return const DecoratedBox(
-                  decoration: BoxDecoration(color: AppTheme.softTeal),
-                  child: Center(
-                    child: SizedBox(
-                      width: 24,
-                      height: 24,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2.2,
-                        color: AppTheme.teal,
-                      ),
-                    ),
-                  ),
-                );
-              },
-              errorBuilder: (_, __, ___) => _PlaceholderImage(),
-            )
+          if (heroTag != null && heroTag!.isNotEmpty)
+            Hero(tag: heroTag!, child: imageWidget)
           else
-            _PlaceholderImage(),
+            imageWidget,
           Positioned(
             top: 10,
             left: 10,

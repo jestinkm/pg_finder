@@ -12,7 +12,12 @@ import '../providers/booking_provider.dart';
 import '../widgets/booking_widgets.dart';
 
 class OwnerBookingsScreen extends StatefulWidget {
-  const OwnerBookingsScreen({super.key});
+  const OwnerBookingsScreen({
+    super.key,
+    this.highlightedBookingId,
+  });
+
+  final String? highlightedBookingId;
 
   @override
   State<OwnerBookingsScreen> createState() => _OwnerBookingsScreenState();
@@ -34,61 +39,21 @@ class _OwnerBookingsScreenState extends State<OwnerBookingsScreen> {
     BookingModel booking, {
     required bool accept,
   }) async {
-    final TextEditingController noteController = TextEditingController();
-    final bool? confirmed = await showDialog<bool>(
-      context: context,
-      builder: (BuildContext dialogContext) {
-        return AlertDialog(
-          title: Text(accept ? 'Accept Booking Enquiry' : 'Reject Booking Enquiry'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              Text(
-                accept
-                    ? 'Accept ${booking.user.name}\'s enquiry for "${booking.pg.pgName}"?'
-                    : 'Reject ${booking.user.name}\'s enquiry for "${booking.pg.pgName}"?',
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: noteController,
-                maxLines: 2,
-                maxLength: 300,
-                decoration: const InputDecoration(
-                  labelText: 'Note for applicant (optional)',
-                  hintText: 'e.g. Visit tomorrow at 11 AM or room unavailable',
-                ),
-              ),
-            ],
-          ),
-          actions: <Widget>[
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(dialogContext).pop(true),
-              style: FilledButton.styleFrom(
-                backgroundColor: accept ? AppTheme.teal : AppTheme.errorColor,
-                minimumSize: const Size(92, 40),
-              ),
-              child: Text(accept ? 'Accept' : 'Reject'),
-            ),
-          ],
-        );
-      },
+    if (!booking.isPending || provider.updatingBookingId != null) return;
+
+    final BookingResponseResult? result = await BookingResponseDialog.show(
+      context,
+      booking: booking,
+      accept: accept,
     );
 
-    final String note = noteController.text;
-    noteController.dispose();
-
-    if (confirmed != true || !mounted) return;
+    if (result == null || !mounted) return;
 
     final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
     final bool ok = await provider.respondToBooking(
       bookingId: booking.id,
       accept: accept,
-      ownerResponseNote: note,
+      ownerResponseNote: result.note,
     );
     if (!mounted) return;
 
@@ -110,11 +75,19 @@ class _OwnerBookingsScreenState extends State<OwnerBookingsScreen> {
   Widget build(BuildContext context) {
     final BookingProvider provider = context.watch<BookingProvider>();
     final BookingCounts counts = provider.ownerCounts;
-    final List<BookingModel> filtered = _statusFilter == null
+    final List<BookingModel> baseFiltered = _statusFilter == null
         ? provider.ownerBookings
         : provider.ownerBookings
             .where((BookingModel b) => b.status == _statusFilter)
             .toList();
+    final String? targetId = widget.highlightedBookingId;
+    final List<BookingModel> filtered =
+        (targetId != null && targetId.isNotEmpty)
+            ? <BookingModel>[
+                ...baseFiltered.where((BookingModel b) => b.id == targetId),
+                ...baseFiltered.where((BookingModel b) => b.id != targetId),
+              ]
+            : baseFiltered;
 
     return Scaffold(
       appBar: AppBar(
@@ -270,8 +243,11 @@ class _OwnerBookingsScreenState extends State<OwnerBookingsScreen> {
       itemBuilder: (BuildContext context, int index) {
         final BookingModel item = filtered[index];
         return BookingEnquiryCard(
+          key: ValueKey<String>('owner_booking_${item.id}'),
           booking: item,
           isOwnerView: true,
+          isHighlighted: widget.highlightedBookingId != null &&
+              widget.highlightedBookingId == item.id,
           isUpdating: provider.updatingBookingId == item.id,
           onViewPg: item.pg.id.isNotEmpty
               ? () => context.push(AppRoutes.pgDetailsPath(item.pg.id))

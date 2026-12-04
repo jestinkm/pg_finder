@@ -10,6 +10,7 @@ class AppRoutes {
   static const String login = '/login';
   static const String registerUser = '/register-user';
   static const String registerOwner = '/register-owner';
+  static const String completeProfile = '/complete-profile';
   static const String userHome = '/user-home';
   static const String pgMap = '/map';
   static const String comparePg = '/compare-pg';
@@ -24,9 +25,16 @@ class AppRoutes {
   static const String ownerBookings = '/owner/bookings';
   static const String pgDetails = '/pg/:id';
 
-  static String pgDetailsPath(String id) => '/pg/$id';
+  static String pgDetailsPath(String id, {String? heroTag}) =>
+      (heroTag != null && heroTag.isNotEmpty)
+          ? '/pg/$id?heroTag=${Uri.encodeQueryComponent(heroTag)}'
+          : '/pg/$id';
   static String chatThreadPath(String conversationId) =>
       '/messages/$conversationId';
+  static String ownerBookingsPath([String? bookingId]) =>
+      (bookingId != null && bookingId.isNotEmpty)
+          ? '$ownerBookings?bookingId=${Uri.encodeQueryComponent(bookingId)}'
+          : ownerBookings;
 
   /// Maps the authenticated [UserRole] from the API response to its screen.
   static String homeRouteForRole(UserRole role) {

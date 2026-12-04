@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
 import '../../../core/constants/user_role.dart';
+import '../../../core/router/app_router.dart';
 import '../../../core/router/app_routes.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/form_validators.dart';
@@ -60,13 +61,23 @@ class _LoginScreenState extends State<LoginScreen> {
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('Login successful')),
     );
-    context.go(AppRoutes.homeRouteForRole(authProvider.user!.role));
+    _navigateAuthenticatedUser(authProvider);
+  }
+
+  void _navigateAuthenticatedUser(AuthProvider authProvider) {
+    final user = authProvider.user;
+    if (user == null || !mounted) return;
+    final String target = user.isProfileIncomplete
+        ? AppRoutes.completeProfile
+        : AppRoutes.homeRouteForRole(user.role);
+    AppRouter.navigateIfNeeded(context, target);
   }
 
   Future<void> _handleGoogleLogin() async {
     final AuthProvider authProvider = context.read<AuthProvider>();
     if (authProvider.isLoading || authProvider.isGoogleLoading) return;
     authProvider.clearErrors();
+    authProvider.clearSessionNotice();
 
     final GoogleLoginResult? result = await authProvider.signInWithGoogleWithFlow(
       requireExisting: true,
@@ -83,12 +94,10 @@ class _LoginScreenState extends State<LoginScreen> {
           ),
         ),
       );
-      context.push(
-        _selectedGoogleRole == UserRole.owner
-            ? AppRoutes.registerOwner
-            : AppRoutes.registerUser,
-        extra: result.prefill,
-      );
+      final String targetRegister = _selectedGoogleRole == UserRole.owner
+          ? AppRoutes.registerOwner
+          : AppRoutes.registerUser;
+      context.pushReplacement(targetRegister, extra: result.prefill);
       return;
     }
 
@@ -96,7 +105,7 @@ class _LoginScreenState extends State<LoginScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Signed in with Google')),
       );
-      context.go(AppRoutes.homeRouteForRole(authProvider.user!.role));
+      _navigateAuthenticatedUser(authProvider);
     }
   }
 
@@ -114,7 +123,8 @@ class _LoginScreenState extends State<LoginScreen> {
 
     return Scaffold(
       appBar: AppBar(),
-      body: SafeArea(
+      body: AnimatedAuthBackground(
+        child: SafeArea(
         child: LayoutBuilder(
           builder: (BuildContext context, BoxConstraints constraints) {
             final double horizontalPad =
@@ -142,9 +152,13 @@ class _LoginScreenState extends State<LoginScreen> {
                               'Sign in to explore nearby PGs or manage your owner listings.',
                         ),
                         SizedBox(height: isCompact ? 18 : 22),
-                        if (authProvider.errorMessage != null) ...<Widget>[
+                        if (authProvider.errorMessage != null ||
+                            authProvider.sessionNotice != null) ...<Widget>[
                           FadeSlideEntrance(
-                            child: ErrorBanner(message: authProvider.errorMessage!),
+                            child: ErrorBanner(
+                              message: authProvider.errorMessage ??
+                                  authProvider.sessionNotice!,
+                            ),
                           ),
                           const SizedBox(height: 16),
                         ],
@@ -232,8 +246,11 @@ class _LoginScreenState extends State<LoginScreen> {
                               TextButton(
                                 onPressed: authProvider.isLoading
                                     ? null
-                                    : () =>
-                                        context.push(AppRoutes.roleSelection),
+                                    : () {
+                                        authProvider.clearErrors();
+                                        authProvider.clearSessionNotice();
+                                        context.push(AppRoutes.roleSelection);
+                                      },
                                 child: const Text(
                                   'Create Account',
                                   style: TextStyle(fontWeight: FontWeight.w600),
@@ -251,6 +268,7 @@ class _LoginScreenState extends State<LoginScreen> {
             );
           },
         ),
+      ),
       ),
     );
   }

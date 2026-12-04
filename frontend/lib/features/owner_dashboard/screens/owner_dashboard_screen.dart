@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../../core/widgets/app_animations.dart';
 import '../../auth/models/user_model.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../providers/owner_pg_provider.dart';
@@ -51,36 +52,48 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
       const OwnerProfileScreen(),
     ];
 
+    final Duration tabFadeDuration = MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : const Duration(milliseconds: 200);
+
     return Scaffold(
       body: IndexedStack(
         index: _selectedIndex,
-        children: pages,
+        children: <Widget>[
+          for (int i = 0; i < pages.length; i++)
+            AnimatedOpacity(
+              opacity: _selectedIndex == i ? 1.0 : 0.0,
+              duration: tabFadeDuration,
+              curve: Curves.easeOutCubic,
+              child: pages[i],
+            ),
+        ],
       ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _selectedIndex,
         onDestinationSelected: _switchTab,
         destinations: const <NavigationDestination>[
           NavigationDestination(
-            icon: Icon(Icons.dashboard_outlined),
-            selectedIcon: Icon(Icons.dashboard_rounded),
+            icon: AnimatedNavIcon(icon: Icons.dashboard_outlined, selected: false),
+            selectedIcon: AnimatedNavIcon(icon: Icons.dashboard_rounded, selected: true),
             label: 'Home',
             tooltip: '',
           ),
           NavigationDestination(
-            icon: Icon(Icons.apartment_outlined),
-            selectedIcon: Icon(Icons.apartment_rounded),
+            icon: AnimatedNavIcon(icon: Icons.apartment_outlined, selected: false),
+            selectedIcon: AnimatedNavIcon(icon: Icons.apartment_rounded, selected: true),
             label: 'My PGs',
             tooltip: '',
           ),
           NavigationDestination(
-            icon: Icon(Icons.favorite_border_rounded),
-            selectedIcon: Icon(Icons.favorite_rounded),
+            icon: AnimatedNavIcon(icon: Icons.favorite_border_rounded, selected: false),
+            selectedIcon: AnimatedNavIcon(icon: Icons.favorite_rounded, selected: true),
             label: 'Favourites',
             tooltip: '',
           ),
           NavigationDestination(
-            icon: Icon(Icons.person_outline_rounded),
-            selectedIcon: Icon(Icons.person_rounded),
+            icon: AnimatedNavIcon(icon: Icons.person_outline_rounded, selected: false),
+            selectedIcon: AnimatedNavIcon(icon: Icons.person_rounded, selected: true),
             label: 'Profile',
             tooltip: '',
           ),

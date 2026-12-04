@@ -520,7 +520,7 @@ const updatePg = async (pgId, ownerId, payload) => {
     throw new ApiError(404, 'PG listing not found');
   }
 
-  if (pg.owner.toString() !== ownerId.toString()) {
+  if (!pg.owner || pg.owner.toString() !== ownerId.toString()) {
     throw new ApiError(403, 'You do not have permission to update this PG listing');
   }
 
@@ -623,7 +623,7 @@ const deletePgImage = async (pgId, ownerId, { publicId, url }) => {
     throw new ApiError(404, 'PG listing not found');
   }
 
-  if (pg.owner.toString() !== ownerId.toString()) {
+  if (!pg.owner || pg.owner.toString() !== ownerId.toString()) {
     throw new ApiError(
       403,
       'You do not have permission to modify images on this PG listing'
@@ -757,7 +757,7 @@ const deletePg = async (pgId, ownerId) => {
     throw new ApiError(404, 'PG listing not found');
   }
 
-  if (pg.owner.toString() !== ownerId.toString()) {
+  if (!pg.owner || pg.owner.toString() !== ownerId.toString()) {
     throw new ApiError(403, 'You do not have permission to delete this PG listing');
   }
 

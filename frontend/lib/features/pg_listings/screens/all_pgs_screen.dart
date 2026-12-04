@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../../../core/router/app_routes.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/responsive.dart';
+import '../../../core/widgets/app_animations.dart';
 import '../models/pg_filter_model.dart';
 import '../models/pg_model.dart';
 import '../providers/favourite_provider.dart';
@@ -187,41 +188,50 @@ class _AllPgsScreenState extends State<AllPgsScreen> {
                         ),
                       ],
                     ),
-                    if (filter.hasAnyFilter) ...<Widget>[
-                      const SizedBox(height: 10),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 6,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: <Widget>[
-                          if (filter.location.isNotEmpty)
-                            _activeChip('Area: ${filter.location}'),
-                          if (filter.minRent != null || filter.maxRent != null)
-                            _activeChip(
-                              'Rent: ₹${filter.minRent ?? 0} - ₹${filter.maxRent ?? 'Any'}',
-                            ),
-                          if (filter.genderType != null)
-                            _activeChip('For: ${filter.genderType}'),
-                          if (filter.roomType != null)
-                            _activeChip(filter.roomType!),
-                          if (filter.food != null)
-                            _activeChip(
-                              filter.food == 'with_food'
-                                  ? 'With Food'
-                                  : 'No Food',
-                            ),
-                          if (filter.sharing != null)
-                            _activeChip('${filter.sharing} Sharing'),
-                          TextButton(
-                            onPressed: () {
-                              _searchController.clear();
-                              pgProvider.clearFilters();
-                            },
-                            child: const Text('Clear All'),
-                          ),
-                        ],
-                      ),
-                    ],
+                    AnimatedSize(
+                      duration: MediaQuery.disableAnimationsOf(context)
+                          ? Duration.zero
+                          : const Duration(milliseconds: 240),
+                      curve: Curves.easeOutCubic,
+                      child: filter.hasAnyFilter
+                          ? Padding(
+                              padding: const EdgeInsets.only(top: 10),
+                              child: Wrap(
+                                spacing: 8,
+                                runSpacing: 6,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: <Widget>[
+                                  if (filter.location.isNotEmpty)
+                                    _activeChip('Area: ${filter.location}'),
+                                  if (filter.minRent != null ||
+                                      filter.maxRent != null)
+                                    _activeChip(
+                                      'Rent: ₹${filter.minRent ?? 0} - ₹${filter.maxRent ?? 'Any'}',
+                                    ),
+                                  if (filter.genderType != null)
+                                    _activeChip('For: ${filter.genderType}'),
+                                  if (filter.roomType != null)
+                                    _activeChip(filter.roomType!),
+                                  if (filter.food != null)
+                                    _activeChip(
+                                      filter.food == 'with_food'
+                                          ? 'With Food'
+                                          : 'No Food',
+                                    ),
+                                  if (filter.sharing != null)
+                                    _activeChip('${filter.sharing} Sharing'),
+                                  TextButton(
+                                    onPressed: () {
+                                      _searchController.clear();
+                                      pgProvider.clearFilters();
+                                    },
+                                    child: const Text('Clear All'),
+                                  ),
+                                ],
+                              ),
+                            )
+                          : const SizedBox.shrink(),
+                    ),
                   ],
                 ),
               ),
@@ -300,24 +310,33 @@ class _AllPgsScreenState extends State<AllPgsScreen> {
         footer: footer,
         itemBuilder: (BuildContext context, int index) {
           final PgModel pg = pgs[index];
-          return PgCard(
-            pg: pg,
-            isFavourite: favProvider.isFavourite(pg.id),
-            isCompared: pgProvider.isSelectedForCompare(pg.id),
-            onToggleCompare: () {
-              final bool ok = pgProvider.toggleCompare(pg);
-              if (!ok) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text(
-                      'You can compare up to ${PgProvider.maxComparePgs} PG listings at a time.',
+          return FadeSlideEntrance(
+            delay: Duration(milliseconds: 35 * index.clamp(0, 6)),
+            child: PgCard(
+              pg: pg,
+              heroTag: 'all_pgs_${pg.id}',
+              isFavourite: favProvider.isFavourite(pg.id),
+              isCompared: pgProvider.isSelectedForCompare(pg.id),
+              onToggleCompare: () {
+                final bool ok = pgProvider.toggleCompare(pg);
+                if (!ok) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text(
+                        'You can compare up to ${PgProvider.maxComparePgs} PG listings at a time.',
+                      ),
                     ),
-                  ),
-                );
-              }
-            },
-            onToggleFavourite: () => favProvider.toggleFavourite(pg),
-            onViewDetails: () => context.push(AppRoutes.pgDetailsPath(pg.id)),
+                  );
+                }
+              },
+              onToggleFavourite: () => favProvider.toggleFavourite(pg),
+              onViewDetails: () => context.push(
+                AppRoutes.pgDetailsPath(
+                  pg.id,
+                  heroTag: 'all_pgs_${pg.id}',
+                ),
+              ),
+            ),
           );
         },
       ),

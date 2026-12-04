@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
-import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
 import '../../../core/constants/user_role.dart';
+import '../../../core/router/app_router.dart';
 import '../../../core/router/app_routes.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/error_banner.dart';
@@ -63,7 +63,7 @@ class RoleHomePlaceholderScreen extends StatelessWidget {
                 ScaffoldMessenger.of(context).showSnackBar(
                   const SnackBar(content: Text('Logged out successfully')),
                 );
-                context.go(AppRoutes.welcome);
+                AppRouter.navigateIfNeeded(context, AppRoutes.login);
               }
             },
             icon: const Icon(Icons.logout_rounded),

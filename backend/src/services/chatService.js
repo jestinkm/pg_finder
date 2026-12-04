@@ -13,11 +13,17 @@ const socketService = require('./socketService');
 const PG_PUBLIC_FIELDS = 'pgName address rent photos roomType genderType isActive';
 const USER_PUBLIC_FIELDS = 'name role profilePicture';
 
-const populateConversation = (query) =>
-  query
-    .populate('pg', PG_PUBLIC_FIELDS)
-    .populate('user', USER_PUBLIC_FIELDS)
-    .populate('owner', USER_PUBLIC_FIELDS);
+const CONVERSATION_POPULATE_PATHS = [
+  { path: 'pg', select: PG_PUBLIC_FIELDS },
+  { path: 'user', select: USER_PUBLIC_FIELDS },
+  { path: 'owner', select: USER_PUBLIC_FIELDS },
+];
+
+// Supports both Mongoose Query and Document without chaining `.populate()` calls.
+const populateConversation = (target) => {
+  if (!target) return null;
+  return target.populate(CONVERSATION_POPULATE_PATHS);
+};
 
 const assertConversationParticipant = async (
   conversationId,
@@ -67,7 +73,7 @@ const startOrGetConversation = async ({
   }
 
   const pg = await PG.findById(pgId).select('_id owner pgName isActive').lean();
-  if (!pg || pg.isActive === false) {
+  if (!pg || pg.isActive === false || !pg.owner) {
     throw new ApiError(404, 'PG listing not found or unavailable');
   }
 
@@ -90,6 +96,10 @@ const startOrGetConversation = async ({
         throw error;
       }
     }
+  }
+
+  if (!conversation) {
+    throw new ApiError(404, 'Conversation not found');
   }
 
   await populateConversation(conversation);
@@ -153,27 +163,30 @@ const getConversationMessages = async ({
     userRole
   );
 
-  await markConversationRead({ conversationId, userId, userRole });
+  const readResult = await markConversationRead({
+    conversationId,
+    userId,
+    userRole,
+  });
 
   const safePage = Number.isInteger(page) && page >= 1 ? page : 1;
   const safeLimit =
     Number.isInteger(limit) && limit >= 1 && limit <= 100 ? limit : 40;
   const skip = (safePage - 1) * safeLimit;
 
-  const [messagesDesc, total, populatedConversation] = await Promise.all([
+  const [messagesDesc, total] = await Promise.all([
     Message.find({ conversation: conversationId })
       .populate('sender', USER_PUBLIC_FIELDS)
       .sort({ createdAt: -1 })
       .skip(skip)
       .limit(safeLimit),
     Message.countDocuments({ conversation: conversationId }),
-    populateConversation(Conversation.findById(conversation._id)),
   ]);
 
   const messages = messagesDesc.reverse();
 
   return {
-    conversation: populatedConversation || conversation,
+    conversation: readResult.conversation || conversation,
     messages,
     pagination: {
       total,

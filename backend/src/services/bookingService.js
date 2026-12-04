@@ -8,11 +8,18 @@ const PG_SUMMARY_FIELDS = 'pgName address rent genderType roomType photos contac
 const USER_SUMMARY_FIELDS = 'name email phone gender occupation profilePicture';
 const OWNER_SUMMARY_FIELDS = 'name email phone';
 
-const populateBooking = (query) =>
-  query
-    .populate('pg', PG_SUMMARY_FIELDS)
-    .populate('user', USER_SUMMARY_FIELDS)
-    .populate('owner', OWNER_SUMMARY_FIELDS);
+const BOOKING_POPULATE_PATHS = [
+  { path: 'pg', select: PG_SUMMARY_FIELDS },
+  { path: 'user', select: USER_SUMMARY_FIELDS },
+  { path: 'owner', select: OWNER_SUMMARY_FIELDS },
+];
+
+// Accepts either a Mongoose Query (before execution) or a Document; using a
+// single array `.populate([...])` avoids Document `.populate().populate()` errors.
+const populateBooking = (target) => {
+  if (!target) return null;
+  return target.populate(BOOKING_POPULATE_PATHS);
+};
 
 /**
  * Submits a new booking / enquiry request from a PG seeker to the PG owner.
@@ -25,7 +32,7 @@ const createBooking = async ({
   message = '',
 }) => {
   const pg = await PG.findById(pgId).select('_id owner pgName isActive').lean();
-  if (!pg || pg.isActive === false) {
+  if (!pg || pg.isActive === false || !pg.owner) {
     throw new ApiError(404, 'PG listing not found or unavailable');
   }
 
@@ -172,38 +179,94 @@ const updateBookingStatus = async ({
   const actorId = actor._id.toString();
 
   if (status === 'Cancelled') {
-    if (actor.role !== ROLES.USER || booking.user.toString() !== actorId) {
+    if (actor.role !== ROLES.USER || booking.user?.toString() !== actorId) {
       throw new ApiError(
         403,
         'Only the user who submitted this booking can cancel it'
       );
     }
-    booking.status = 'Cancelled';
-    booking.respondedAt = new Date();
-    await booking.save();
-    await populateBooking(booking);
-    return booking;
+
+    const updatedBooking = await Booking.findOneAndUpdate(
+      {
+        _id: bookingId,
+        user: actor._id,
+        status: 'Pending',
+      },
+      {
+        $set: {
+          status: 'Cancelled',
+          respondedAt: new Date(),
+        },
+      },
+      {
+        returnDocument: 'after',
+        runValidators: true,
+      }
+    );
+
+    if (!updatedBooking) {
+      const latest = await Booking.findById(bookingId).select('status').lean();
+      if (!latest) {
+        throw new ApiError(404, 'Booking enquiry not found');
+      }
+      throw new ApiError(
+        400,
+        `Cannot update a booking that is already ${latest.status}`
+      );
+    }
+
+    await populateBooking(updatedBooking);
+    return updatedBooking;
   }
 
   if (status === 'Accepted' || status === 'Rejected') {
-    if (actor.role !== ROLES.OWNER || booking.owner.toString() !== actorId) {
+    if (actor.role !== ROLES.OWNER || booking.owner?.toString() !== actorId) {
       throw new ApiError(
         403,
         'Only the PG owner can accept or reject this booking enquiry'
       );
     }
-    booking.status = status;
-    booking.respondedAt = new Date();
+
+    const updateSet = {
+      status,
+      respondedAt: new Date(),
+    };
     if (ownerResponseNote !== undefined && ownerResponseNote !== null) {
-      booking.ownerResponseNote = ownerResponseNote;
+      updateSet.ownerResponseNote = ownerResponseNote;
     }
-    await booking.save();
-    await populateBooking(booking);
+
+    const updatedBooking = await Booking.findOneAndUpdate(
+      {
+        _id: bookingId,
+        owner: actor._id,
+        status: 'Pending',
+      },
+      {
+        $set: updateSet,
+      },
+      {
+        returnDocument: 'after',
+        runValidators: true,
+      }
+    );
+
+    if (!updatedBooking) {
+      const latest = await Booking.findById(bookingId).select('status').lean();
+      if (!latest) {
+        throw new ApiError(404, 'Booking enquiry not found');
+      }
+      throw new ApiError(
+        400,
+        `Cannot update a booking that is already ${latest.status}`
+      );
+    }
+
+    await populateBooking(updatedBooking);
 
     try {
       await notificationService.notifyUserOfBookingDecision({
-        booking,
-        pg: booking.pg,
+        booking: updatedBooking,
+        pg: updatedBooking.pg,
       });
     } catch (error) {
       console.error(
@@ -212,7 +275,7 @@ const updateBookingStatus = async ({
       );
     }
 
-    return booking;
+    return updatedBooking;
   }
 
   throw new ApiError(400, 'Invalid booking status transition');

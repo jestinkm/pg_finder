@@ -95,6 +95,12 @@ class UserModel extends Equatable {
   final String? authProvider;
   final String? profilePicture;
 
+  /// Returns `true` when an authenticated Google or legacy account still lacks
+  /// mandatory phone or Google profile address details before accessing home.
+  bool get isProfileIncomplete =>
+      phone.trim().isEmpty ||
+      (authProvider == 'google' && (address ?? '').trim().isEmpty);
+
   factory UserModel.fromJson(Map<String, dynamic> json) {
     final dynamic rawEdu = json['educationDetails'];
     final dynamic rawEmp = json['employmentDetails'];

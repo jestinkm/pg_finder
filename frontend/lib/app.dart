@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 import 'package:provider/single_child_widget.dart';
 
 import 'core/config/app_config.dart';
+import 'core/constants/user_role.dart';
 import 'core/network/api_client.dart';
 import 'core/router/app_router.dart';
 import 'core/router/app_routes.dart';
@@ -66,7 +67,7 @@ class PgFinderApp extends StatefulWidget {
   State<PgFinderApp> createState() => _PgFinderAppState();
 }
 
-class _PgFinderAppState extends State<PgFinderApp> {
+class _PgFinderAppState extends State<PgFinderApp> with WidgetsBindingObserver {
   late final ApiClient _apiClient;
   late final TokenStorageService _tokenStorageService;
   late final AuthService _authService;
@@ -132,7 +133,20 @@ class _PgFinderAppState extends State<PgFinderApp> {
 
     _authProvider.addListener(_onAuthChanged);
     _appRouter.router.routerDelegate.addListener(_flushPendingNotificationRoute);
+    WidgetsBinding.instance.addObserver(this);
     _initHomeWidgetNavigation();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) return;
+    final UserModel? user = _authProvider.user;
+    if (user == null || !_authProvider.isAuthenticated) return;
+    if (user.role == UserRole.owner) {
+      _bookingProvider.loadOwnerBookings();
+    } else {
+      _bookingProvider.loadMyBookings();
+    }
   }
 
   void _initHomeWidgetNavigation() {
@@ -160,8 +174,8 @@ class _PgFinderAppState extends State<PgFinderApp> {
         userId: user.id,
         onOpenPg: (String pgId) =>
             _navigateFromNotification(AppRoutes.pgDetailsPath(pgId)),
-        onOpenOwnerBookings: () =>
-            _navigateFromNotification(AppRoutes.ownerBookings),
+        onOpenOwnerBookings: (String? bookingId) =>
+            _navigateFromNotification(AppRoutes.ownerBookingsPath(bookingId)),
         onOpenMyBookings: () => _navigateFromNotification(AppRoutes.myBookings),
         onOpenChat: (String conversationId) => _navigateFromNotification(
           AppRoutes.chatThreadPath(conversationId),
@@ -194,8 +208,9 @@ class _PgFinderAppState extends State<PgFinderApp> {
   }
 
   void _navigateFromNotification(String route) {
-    final String currentPath =
-        _appRouter.router.routerDelegate.currentConfiguration.uri.path;
+    final Uri currentUri =
+        _appRouter.router.routerDelegate.currentConfiguration.uri;
+    final String currentPath = currentUri.path;
     if (currentPath.isEmpty ||
         currentPath == AppRoutes.splash ||
         !_authProvider.isAuthenticated) {
@@ -204,7 +219,7 @@ class _PgFinderAppState extends State<PgFinderApp> {
     }
 
     _notificationProvider.loadNotifications();
-    if (currentPath != route) {
+    if (currentUri.toString() != route) {
       _appRouter.router.push(route);
     }
   }
@@ -213,17 +228,18 @@ class _PgFinderAppState extends State<PgFinderApp> {
     final String? pendingRoute = _pendingNotificationRoute;
     if (pendingRoute == null || !_authProvider.isAuthenticated) return;
 
-    final String currentPath =
-        _appRouter.router.routerDelegate.currentConfiguration.uri.path;
+    final Uri currentUri =
+        _appRouter.router.routerDelegate.currentConfiguration.uri;
+    final String currentPath = currentUri.path;
     if (currentPath.isEmpty || currentPath == AppRoutes.splash) return;
 
     _pendingNotificationRoute = null;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      final String postFramePath =
-          _appRouter.router.routerDelegate.currentConfiguration.uri.path;
+      final Uri postFrameUri =
+          _appRouter.router.routerDelegate.currentConfiguration.uri;
       _notificationProvider.loadNotifications();
-      if (postFramePath != pendingRoute) {
+      if (postFrameUri.toString() != pendingRoute) {
         _appRouter.router.push(pendingRoute);
       }
     });
@@ -231,6 +247,7 @@ class _PgFinderAppState extends State<PgFinderApp> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _widgetClickSub?.cancel();
     _authProvider.removeListener(_onAuthChanged);
     _appRouter.router.routerDelegate

@@ -46,6 +46,22 @@ class BookingProvider extends ChangeNotifier {
       .where((BookingModel b) => b.status == BookingStatus.pending)
       .toList();
 
+  /// Orders owner bookings with pending requests first, followed by recent
+  /// accepted, rejected, or cancelled requests so dashboard cards transition
+  /// cleanly to status badges after an owner action.
+  List<BookingModel> get dashboardOwnerBookings {
+    final List<BookingModel> pending = <BookingModel>[];
+    final List<BookingModel> responded = <BookingModel>[];
+    for (final BookingModel item in _ownerBookings) {
+      if (item.isPending) {
+        pending.add(item);
+      } else {
+        responded.add(item);
+      }
+    }
+    return <BookingModel>[...pending, ...responded];
+  }
+
   BookingModel? activeBookingForPg(String pgId) {
     for (final BookingModel item in _myBookings) {
       if (item.pg.id == pgId && item.isPending) {
@@ -141,6 +157,15 @@ class BookingProvider extends ChangeNotifier {
   Future<bool> cancelBooking(String bookingId) async {
     if (_updatingBookingId != null) return false;
 
+    final int existingIndex =
+        _myBookings.indexWhere((BookingModel b) => b.id == bookingId);
+    if (existingIndex >= 0 && !_myBookings[existingIndex].isPending) {
+      _actionError =
+          _alreadyUpdatedMessage(_myBookings[existingIndex].status);
+      notifyListeners();
+      return false;
+    }
+
     _updatingBookingId = bookingId;
     _actionError = null;
     notifyListeners();
@@ -155,7 +180,12 @@ class BookingProvider extends ChangeNotifier {
           .toList();
       return true;
     } on ApiException catch (error) {
-      _actionError = error.message;
+      if (error.statusCode == 400 ||
+          error.statusCode == 404 ||
+          error.statusCode == 409) {
+        await _syncMyBookingsSilently();
+      }
+      _actionError = _friendlyBookingError(error);
       return false;
     } catch (_) {
       _actionError = 'Unable to cancel booking enquiry. Please try again.';
@@ -173,6 +203,15 @@ class BookingProvider extends ChangeNotifier {
   }) async {
     if (_updatingBookingId != null) return false;
 
+    final int existingIndex =
+        _ownerBookings.indexWhere((BookingModel b) => b.id == bookingId);
+    if (existingIndex >= 0 && !_ownerBookings[existingIndex].isPending) {
+      _actionError =
+          _alreadyUpdatedMessage(_ownerBookings[existingIndex].status);
+      notifyListeners();
+      return false;
+    }
+
     _updatingBookingId = bookingId;
     _actionError = null;
     notifyListeners();
@@ -189,7 +228,12 @@ class BookingProvider extends ChangeNotifier {
       _ownerCounts = _recomputeCounts(_ownerBookings);
       return true;
     } on ApiException catch (error) {
-      _actionError = error.message;
+      if (error.statusCode == 400 ||
+          error.statusCode == 404 ||
+          error.statusCode == 409) {
+        await _syncOwnerBookingsSilently();
+      }
+      _actionError = _friendlyBookingError(error, isOwnerAction: true);
       return false;
     } catch (_) {
       _actionError = 'Unable to update booking status. Please try again.';
@@ -198,6 +242,69 @@ class BookingProvider extends ChangeNotifier {
       _updatingBookingId = null;
       notifyListeners();
     }
+  }
+
+  Future<void> _syncOwnerBookingsSilently() async {
+    try {
+      final OwnerBookingsResult res = await _bookingService.getOwnerBookings();
+      _ownerBookings = res.bookings;
+      _ownerCounts = res.counts;
+    } catch (_) {}
+  }
+
+  Future<void> _syncMyBookingsSilently() async {
+    try {
+      _myBookings = await _bookingService.getMyBookings();
+    } catch (_) {}
+  }
+
+  String _alreadyUpdatedMessage(BookingStatus status) {
+    return switch (status) {
+      BookingStatus.accepted =>
+        'This booking enquiry has already been accepted.',
+      BookingStatus.rejected =>
+        'This booking enquiry has already been rejected.',
+      BookingStatus.cancelled =>
+        'This booking enquiry was cancelled by the applicant.',
+      BookingStatus.pending =>
+        'This booking enquiry has already been updated.',
+    };
+  }
+
+  String _friendlyBookingError(
+    ApiException error, {
+    bool isOwnerAction = false,
+  }) {
+    final String lower = error.message.toLowerCase();
+    if (lower.contains('already accepted')) {
+      return 'This booking enquiry has already been accepted.';
+    }
+    if (lower.contains('already rejected')) {
+      return 'This booking enquiry has already been rejected.';
+    }
+    if (lower.contains('already cancelled')) {
+      return 'This booking enquiry was already cancelled.';
+    }
+    if (lower.contains('already') || error.statusCode == 409) {
+      return 'This booking enquiry has already been updated. Showing the latest status.';
+    }
+    if (error.statusCode == 404) {
+      return 'This booking enquiry is no longer available.';
+    }
+    if (error.statusCode == 403) {
+      return isOwnerAction
+          ? 'You do not have permission to update this booking.'
+          : 'You do not have permission to cancel this enquiry.';
+    }
+    if (error.statusCode == 401) {
+      return 'Your session expired. Please sign in again.';
+    }
+    if (error.statusCode != null && error.statusCode! >= 500) {
+      return 'Service is temporarily unavailable. Please try again shortly.';
+    }
+    return isOwnerAction
+        ? 'Could not update booking status. Please try again.'
+        : 'Could not cancel booking enquiry. Please try again.';
   }
 
   BookingCounts _recomputeCounts(List<BookingModel> list) {

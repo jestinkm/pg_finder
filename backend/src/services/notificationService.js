@@ -12,6 +12,20 @@ const {
 } = require('./dailyQuoteScheduler');
 
 const inFlightNewPgIds = new Set();
+const inFlightBookingIds = new Set();
+const inFlightChatMessageIds = new Set();
+
+/**
+ * Redacts email addresses and phone-number-like digit sequences from preview
+ * snippets so sensitive personal contact details never appear in push payloads.
+ */
+const redactSensitiveContactInfo = (rawText) => {
+  if (typeof rawText !== 'string') return '';
+  return rawText
+    .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '[email]')
+    .replace(/(?:\+?\d[\d\s\-().]{6,}\d)/g, '[number]')
+    .trim();
+};
 
 const formatRentInr = (value) => {
   const num = Number(value);
@@ -341,34 +355,67 @@ const sendTestNotification = async (
  */
 const notifyOwnerOfBookingRequest = async ({ booking, pg, user }) => {
   const ownerId = (booking.owner?._id || booking.owner || '').toString();
-  if (!ownerId) return null;
+  const requestId = (booking?._id || '').toString();
+  if (!ownerId || !requestId) return null;
 
-  const pgId = (pg?._id || booking.pg || '').toString();
-  const pgName = String(pg?.pgName || 'your PG').trim();
-  const seekerName = String(user?.name || 'A PG seeker').trim();
-  const moveInLabel = booking.moveInDate
-    ? new Date(booking.moveInDate).toISOString().split('T')[0]
-    : '';
+  const applicantId = (booking.user?._id || booking.user || user?._id || '').toString();
+  if (applicantId && applicantId === ownerId) {
+    return null;
+  }
 
-  const title = 'New Booking Enquiry';
-  const body = `${seekerName} sent a booking enquiry for ${pgName}${moveInLabel ? ` (Move-in: ${moveInLabel}, ${booking.duration})` : ` (${booking.duration})`}.`;
+  const dedupeKey = `${ownerId}:${requestId}`;
+  if (inFlightBookingIds.has(dedupeKey)) {
+    return null;
+  }
+  inFlightBookingIds.add(dedupeKey);
 
-  return sendNotificationToUsers({
-    userIds: [ownerId],
-    title,
-    body,
-    type: 'booking_request',
-    data: {
+  try {
+    const alreadyNotified = await Notification.exists({
+      user: ownerId,
       type: 'booking_request',
-      bookingId: booking._id.toString(),
-      pgId,
-      pgName,
-      seekerName,
-      status: booking.status,
+      $or: [{ 'data.requestId': requestId }, { 'data.bookingId': requestId }],
+    });
+    if (alreadyNotified) {
+      return null;
+    }
+
+    const pgId = (pg?._id || booking.pg?._id || booking.pg || '').toString();
+    const pgName = String(pg?.pgName || booking.pg?.pgName || 'your PG').trim();
+    const seekerName = String(user?.name || booking.user?.name || 'A PG seeker').trim();
+    const moveInLabel = booking.moveInDate
+      ? new Date(booking.moveInDate).toISOString().split('T')[0]
+      : '';
+    const duration = String(booking.duration || '').trim();
+    const safeMessagePreview = redactSensitiveContactInfo(
+      String(booking.message || '').trim()
+    ).slice(0, 140);
+
+    const title = 'New PG Enquiry!';
+    const body = 'You received a new enquiry for your PG.';
+
+    return await sendNotificationToUsers({
+      userIds: [ownerId],
       title,
       body,
-    },
-  });
+      type: 'booking_request',
+      data: {
+        type: 'booking_request',
+        requestId,
+        bookingId: requestId,
+        pgId,
+        pgName,
+        seekerName,
+        moveInDate: moveInLabel,
+        duration,
+        ...(safeMessagePreview ? { messagePreview: safeMessagePreview } : {}),
+        status: booking.status,
+        title,
+        body,
+      },
+    });
+  } finally {
+    inFlightBookingIds.delete(dedupeKey);
+  }
 };
 
 /**
@@ -413,32 +460,66 @@ const notifyUserOfChatMessage = async ({
   recipientId,
   pg,
 }) => {
-  if (!recipientId) return null;
+  if (!recipientId || !conversation?._id) return null;
 
   const targetUserId = recipientId.toString();
-  const senderName = String(sender?.name || 'Someone').trim();
-  const pgName = String(pg?.pgName || 'PG Listing').trim();
-  const preview = String(message?.text || '').trim().slice(0, 140);
+  const senderId = (sender?._id || message?.sender || '').toString();
+  if (senderId && targetUserId === senderId) {
+    return null;
+  }
 
-  const title = `${senderName} • ${pgName}`;
-  const body = preview || 'Sent you a message';
+  const messageId = (message?._id || '').toString();
+  const dedupeKey = messageId ? `${targetUserId}:${messageId}` : '';
+  if (dedupeKey && inFlightChatMessageIds.has(dedupeKey)) {
+    return null;
+  }
+  if (dedupeKey) {
+    inFlightChatMessageIds.add(dedupeKey);
+  }
 
-  return sendNotificationToUsers({
-    userIds: [targetUserId],
-    title,
-    body,
-    type: 'chat_message',
-    data: {
-      type: 'chat_message',
-      conversationId: conversation._id.toString(),
-      pgId: (pg?._id || conversation.pg || '').toString(),
-      pgName,
-      senderId: (sender?._id || message.sender || '').toString(),
-      senderName,
+  try {
+    if (messageId) {
+      const alreadyNotified = await Notification.exists({
+        user: targetUserId,
+        type: 'chat_message',
+        'data.messageId': messageId,
+      });
+      if (alreadyNotified) {
+        return null;
+      }
+    }
+
+    const senderName = String(sender?.name || 'Someone').trim();
+    const pgName = String(pg?.pgName || 'PG Listing').trim();
+    const safePreview = redactSensitiveContactInfo(
+      String(message?.text || '').trim()
+    ).slice(0, 120);
+
+    const title = `${senderName} • ${pgName}`;
+    const body = safePreview || 'Sent you a message';
+
+    return await sendNotificationToUsers({
+      userIds: [targetUserId],
       title,
       body,
-    },
-  });
+      type: 'chat_message',
+      data: {
+        type: 'chat_message',
+        ...(messageId ? { messageId } : {}),
+        conversationId: conversation._id.toString(),
+        pgId: (pg?._id || conversation.pg || '').toString(),
+        pgName,
+        senderId,
+        senderName,
+        title,
+        body,
+      },
+    });
+  } finally {
+    if (dedupeKey) {
+      inFlightChatMessageIds.delete(dedupeKey);
+    }
+  }
 };
 
 module.exports = {

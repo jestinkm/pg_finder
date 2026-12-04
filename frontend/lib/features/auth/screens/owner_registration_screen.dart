@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
+import '../../../core/router/app_router.dart';
 import '../../../core/router/app_routes.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/form_validators.dart';
@@ -12,6 +13,7 @@ import '../../../core/widgets/error_banner.dart';
 import '../../../core/widgets/primary_button.dart';
 import '../models/auth_request_models.dart';
 import '../models/auth_response_model.dart';
+import '../models/user_model.dart';
 import '../providers/auth_provider.dart';
 import '../widgets/auth_header.dart';
 import '../widgets/google_account_badge.dart';
@@ -50,6 +52,17 @@ class _OwnerRegistrationScreenState extends State<OwnerRegistrationScreen> {
     }
   }
 
+  @override
+  void didUpdateWidget(covariant OwnerRegistrationScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final GoogleSignUpPrefill? incoming = widget.googlePrefill;
+    if (incoming != null && incoming != oldWidget.googlePrefill) {
+      setState(() {
+        _applyGooglePrefill(incoming);
+      });
+    }
+  }
+
   void _applyGooglePrefill(GoogleSignUpPrefill prefill) {
     _googlePrefill = prefill;
     if ((prefill.name ?? '').trim().isNotEmpty) {
@@ -76,13 +89,29 @@ class _OwnerRegistrationScreenState extends State<OwnerRegistrationScreen> {
     if (authProvider.isLoading || authProvider.isGoogleLoading) return;
     authProvider.clearErrors();
 
-    final GoogleSignUpPrefill? prefill =
-        await authProvider.selectGoogleAccountForSignUp();
-    if (!mounted || prefill == null) return;
+    final GoogleLoginResult? result =
+        await authProvider.signInWithGoogleWithFlow(requireExisting: true);
+    if (!mounted || result == null) return;
 
-    setState(() {
-      _applyGooglePrefill(prefill);
-    });
+    if (result.auth != null && authProvider.user != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Existing account signed in with Google'),
+        ),
+      );
+      final UserModel user = authProvider.user!;
+      final String target = user.isProfileIncomplete
+          ? AppRoutes.completeProfile
+          : AppRoutes.homeRouteForRole(user.role);
+      AppRouter.navigateIfNeeded(context, target);
+      return;
+    }
+
+    if (result.registrationRequired && result.prefill != null) {
+      setState(() {
+        _applyGooglePrefill(result.prefill!);
+      });
+    }
   }
 
   void _clearGooglePrefill() {
@@ -116,7 +145,13 @@ class _OwnerRegistrationScreenState extends State<OwnerRegistrationScreen> {
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('Owner account created successfully')),
     );
-    context.go(AppRoutes.homeRouteForRole(authProvider.user!.role));
+    final UserModel? user = authProvider.user;
+    if (user != null) {
+      final String target = user.isProfileIncomplete
+          ? AppRoutes.completeProfile
+          : AppRoutes.homeRouteForRole(user.role);
+      AppRouter.navigateIfNeeded(context, target);
+    }
   }
 
   @override
@@ -126,7 +161,8 @@ class _OwnerRegistrationScreenState extends State<OwnerRegistrationScreen> {
 
     return Scaffold(
       appBar: AppBar(),
-      body: SafeArea(
+      body: AnimatedAuthBackground(
+        child: SafeArea(
         child: LayoutBuilder(
           builder: (BuildContext context, BoxConstraints constraints) {
             final double horizontalPad =
@@ -318,7 +354,10 @@ class _OwnerRegistrationScreenState extends State<OwnerRegistrationScreen> {
                               TextButton(
                                 onPressed: authProvider.isLoading
                                     ? null
-                                    : () => context.go(AppRoutes.login),
+                                    : () {
+                                        authProvider.clearErrors();
+                                        context.go(AppRoutes.login);
+                                      },
                                 child: const Text(
                                   'Login',
                                   style: TextStyle(fontWeight: FontWeight.w600),
@@ -336,6 +375,7 @@ class _OwnerRegistrationScreenState extends State<OwnerRegistrationScreen> {
             );
           },
         ),
+      ),
       ),
     );
   }

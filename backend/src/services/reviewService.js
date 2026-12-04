@@ -77,7 +77,7 @@ const getReviewsForPg = async (pgId, { page = 1, limit = 50 } = {}) => {
  */
 const addReview = async ({ pgId, userId, rating, comment }) => {
   const pg = await PG.findById(pgId).select('_id owner isActive').lean();
-  if (!pg || pg.isActive === false) {
+  if (!pg || pg.isActive === false || !pg.owner) {
     throw new ApiError(404, 'PG listing not found or unavailable');
   }
 

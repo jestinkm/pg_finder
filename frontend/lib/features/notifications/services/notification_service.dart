@@ -141,7 +141,18 @@ class NotificationService {
   bool get isFirebaseAvailable => _isFirebaseAvailable;
   String? get currentToken => _currentToken;
 
-  static Future<bool> ensureFirebaseInitialized() async {
+  static Future<bool>? _firebaseInitFuture;
+
+  /// Ensures the default Firebase app is initialized at most once across
+  /// concurrent callers (e.g. startup init and notification service setup).
+  static Future<bool> ensureFirebaseInitialized() {
+    if (Firebase.apps.isNotEmpty) {
+      return Future<bool>.value(true);
+    }
+    return _firebaseInitFuture ??= _doInitializeFirebase();
+  }
+
+  static Future<bool> _doInitializeFirebase() async {
     try {
       if (Firebase.apps.isEmpty) {
         await Firebase.initializeApp(
@@ -150,6 +161,7 @@ class NotificationService {
       }
       return true;
     } catch (_) {
+      _firebaseInitFuture = null;
       return false;
     }
   }
@@ -341,6 +353,7 @@ class NotificationService {
     }
 
     final String targetId = data['conversationId']?.toString() ??
+        data['requestId']?.toString() ??
         data['bookingId']?.toString() ??
         data['pgId']?.toString() ??
         '';
@@ -376,7 +389,7 @@ class NotificationService {
     }
 
     await _localNotifications.show(
-      id: dedupeKey.hashCode,
+      id: dedupeKey.hashCode & 0x7fffffff,
       title: title,
       body: body,
       notificationDetails: const NotificationDetails(

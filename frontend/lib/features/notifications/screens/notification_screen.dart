@@ -253,8 +253,15 @@ class _NotificationScreenState extends State<NotificationScreen> {
                                                 ),
                                               );
                                             } else if (isBookingRequest) {
+                                              final String? bookingId = item
+                                                      .data['requestId']
+                                                      ?.toString() ??
+                                                  item.data['bookingId']
+                                                      ?.toString();
                                               context.push(
-                                                AppRoutes.ownerBookings,
+                                                AppRoutes.ownerBookingsPath(
+                                                  bookingId,
+                                                ),
                                               );
                                             } else if (isBookingStatus) {
                                               context.push(

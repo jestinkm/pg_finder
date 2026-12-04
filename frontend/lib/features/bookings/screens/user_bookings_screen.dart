@@ -195,6 +195,7 @@ class _UserBookingsScreenState extends State<UserBookingsScreen> {
       itemBuilder: (BuildContext context, int index) {
         final BookingModel item = filtered[index];
         return BookingEnquiryCard(
+          key: ValueKey<String>('user_booking_${item.id}'),
           booking: item,
           isOwnerView: false,
           isUpdating: provider.updatingBookingId == item.id,

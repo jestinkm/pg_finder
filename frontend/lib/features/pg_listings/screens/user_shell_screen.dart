@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../../auth/models/user_model.dart';
 import '../../auth/providers/auth_provider.dart';
+import '../../../core/widgets/app_animations.dart';
 import '../providers/favourite_provider.dart';
 import '../providers/pg_provider.dart';
 import 'all_pgs_screen.dart';
@@ -58,33 +59,69 @@ class _UserShellScreenState extends State<UserShellScreen> {
       const UserProfileScreen(),
     ];
 
+    final Duration tabFadeDuration = MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : const Duration(milliseconds: 200);
+
     return Scaffold(
       body: IndexedStack(
         index: _selectedIndex,
-        children: pages,
+        children: <Widget>[
+          for (int i = 0; i < pages.length; i++)
+            AnimatedOpacity(
+              opacity: _selectedIndex == i ? 1.0 : 0.0,
+              duration: tabFadeDuration,
+              curve: Curves.easeOutCubic,
+              child: pages[i],
+            ),
+        ],
       ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _selectedIndex,
         onDestinationSelected: _switchTab,
-        destinations: const <NavigationDestination>[
+        destinations: <NavigationDestination>[
           NavigationDestination(
-            icon: Icon(Icons.home_outlined),
-            selectedIcon: Icon(Icons.home_rounded),
+            icon: const AnimatedNavIcon(
+              icon: Icons.home_outlined,
+              selected: false,
+            ),
+            selectedIcon: const AnimatedNavIcon(
+              icon: Icons.home_rounded,
+              selected: true,
+            ),
             label: 'Home',
           ),
           NavigationDestination(
-            icon: Icon(Icons.apartment_outlined),
-            selectedIcon: Icon(Icons.apartment_rounded),
+            icon: const AnimatedNavIcon(
+              icon: Icons.apartment_outlined,
+              selected: false,
+            ),
+            selectedIcon: const AnimatedNavIcon(
+              icon: Icons.apartment_rounded,
+              selected: true,
+            ),
             label: 'All PG',
           ),
           NavigationDestination(
-            icon: Icon(Icons.favorite_border_rounded),
-            selectedIcon: Icon(Icons.favorite_rounded),
+            icon: const AnimatedNavIcon(
+              icon: Icons.favorite_border_rounded,
+              selected: false,
+            ),
+            selectedIcon: const AnimatedNavIcon(
+              icon: Icons.favorite_rounded,
+              selected: true,
+            ),
             label: 'Favourites',
           ),
           NavigationDestination(
-            icon: Icon(Icons.person_outline_rounded),
-            selectedIcon: Icon(Icons.person_rounded),
+            icon: const AnimatedNavIcon(
+              icon: Icons.person_outline_rounded,
+              selected: false,
+            ),
+            selectedIcon: const AnimatedNavIcon(
+              icon: Icons.person_rounded,
+              selected: true,
+            ),
             label: 'Profile',
           ),
         ],

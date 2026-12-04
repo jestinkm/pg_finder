@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../../../core/config/app_config.dart';
 import '../../../core/router/app_routes.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/app_logo.dart';
 import '../providers/auth_provider.dart';
 
 class SplashScreen extends StatefulWidget {
@@ -37,7 +38,12 @@ class _SplashScreenState extends State<SplashScreen> {
     if (!mounted) return;
 
     if (authProvider.isAuthenticated) {
-      context.go(AppRoutes.homeRouteForRole(authProvider.user!.role));
+      final user = authProvider.user!;
+      context.go(
+        user.isProfileIncomplete
+            ? AppRoutes.completeProfile
+            : AppRoutes.homeRouteForRole(user.role),
+      );
     } else {
       context.go(AppRoutes.welcome);
     }
@@ -63,22 +69,10 @@ class _SplashScreenState extends State<SplashScreen> {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: <Widget>[
-              Container(
-                width: 96,
-                height: 96,
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.16),
-                  borderRadius: BorderRadius.circular(28),
-                  border: Border.all(
-                    color: Colors.white.withValues(alpha: 0.3),
-                    width: 1.5,
-                  ),
-                ),
-                child: const Icon(
-                  Icons.home_work_rounded,
-                  size: 50,
-                  color: Colors.white,
-                ),
+              const AppLogo(
+                size: 98,
+                borderRadius: 28,
+                padding: 12,
               ),
               const SizedBox(height: 24),
               const Text(

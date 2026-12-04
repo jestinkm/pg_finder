@@ -6,6 +6,7 @@ import '../../../core/router/app_routes.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/responsive.dart';
 import '../../../core/widgets/app_animations.dart';
+import '../../../core/widgets/app_logo.dart';
 import '../../../core/widgets/error_banner.dart';
 import '../../../core/widgets/primary_button.dart';
 import '../providers/auth_provider.dart';
@@ -19,7 +20,8 @@ class WelcomeScreen extends StatelessWidget {
     final AuthProvider authProvider = context.watch<AuthProvider>();
 
     return Scaffold(
-      body: SafeArea(
+      body: AnimatedAuthBackground(
+        child: SafeArea(
         child: LayoutBuilder(
           builder: (BuildContext context, BoxConstraints constraints) {
             final double horizontalPad =
@@ -112,6 +114,7 @@ class WelcomeScreen extends StatelessWidget {
           },
         ),
       ),
+      ),
     );
   }
 }
@@ -144,18 +147,10 @@ class _IllustrationPlaceholder extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
-            Container(
-              width: compact ? 72 : 88,
-              height: compact ? 72 : 88,
-              decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.14),
-                shape: BoxShape.circle,
-              ),
-              child: Icon(
-                Icons.apartment_rounded,
-                size: compact ? 40 : 48,
-                color: Colors.white,
-              ),
+            AppLogo(
+              size: compact ? 76 : 92,
+              borderRadius: compact ? 22 : 26,
+              padding: compact ? 10 : 12,
             ),
             SizedBox(height: compact ? 14 : 18),
             const Wrap(

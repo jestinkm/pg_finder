@@ -64,11 +64,9 @@ class GoogleAuthClient {
         );
       }
 
-      // Sign out cached plugin state so users always see the account selector.
-      try {
-        await GoogleSignIn.instance.signOut();
-      } catch (_) {}
-
+      // `authenticate()` uses Android Credential Manager's explicit button flow
+      // (`GetSignInWithGoogleOption`), which already shows the account chooser
+      // without calling `clearCredentialState()` (`signOut()`) on every tap.
       final GoogleSignInAccount account =
           await GoogleSignIn.instance.authenticate();
       final String? idToken = account.authentication.idToken;
@@ -87,12 +85,21 @@ class GoogleAuthClient {
     } on ApiException {
       rethrow;
     } on GoogleSignInException catch (error) {
+      if (kDebugMode) {
+        debugPrint(
+          '[GoogleAuthClient] GoogleSignInException: code=${error.code}, '
+          'description=${error.description}, details=${error.details}',
+        );
+      }
       if (error.code == GoogleSignInExceptionCode.canceled ||
           error.code == GoogleSignInExceptionCode.interrupted) {
         return null;
       }
       throw ApiException(message: _mapGoogleError(error));
-    } catch (_) {
+    } catch (error) {
+      if (kDebugMode) {
+        debugPrint('[GoogleAuthClient] Unexpected Google Sign-In error: $error');
+      }
       throw const ApiException(
         message: 'Google Sign-In failed. Please try again.',
       );
@@ -127,6 +134,17 @@ class GoogleAuthClient {
         return 'Google Sign-In was cancelled.';
       case GoogleSignInExceptionCode.unknownError:
         final String? desc = error.description?.trim();
+        final String normalized = (desc ?? '').toLowerCase();
+        if (normalized.contains('developer console') ||
+            normalized.contains('28444') ||
+            normalized.contains('caller not configured') ||
+            normalized.contains('sha-1') ||
+            normalized.contains('configuration')) {
+          return 'Google Sign-In configuration error. Add this build\'s SHA-1 fingerprint in Firebase Console and update google-services.json.';
+        }
+        if (normalized.contains('no credential available')) {
+          return 'No Google account credential is available. Verify a Google account is signed in on this device and SHA-1 is registered in Firebase Console.';
+        }
         if (desc != null && desc.isNotEmpty) {
           return 'Google Sign-In failed: $desc';
         }

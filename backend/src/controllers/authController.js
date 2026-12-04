@@ -49,7 +49,7 @@ const login = async (req, res) => {
  */
 const googleLogin = async (req, res) => {
   const result = await authService.loginWithGoogle(req.body.idToken, {
-    requireExisting: req.body.requireExisting === true,
+    requireExisting: req.body.requireExisting !== false,
   });
 
   return ApiResponse.ok(res, {

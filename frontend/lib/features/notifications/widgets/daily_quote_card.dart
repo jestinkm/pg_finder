@@ -105,26 +105,39 @@ class DailyQuoteCard extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(height: 5),
-                Text(
-                  quoteText,
-                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                        color: AppTheme.textPrimary,
+                AnimatedSwitcher(
+                  duration: MediaQuery.disableAnimationsOf(context)
+                      ? Duration.zero
+                      : const Duration(milliseconds: 280),
+                  switchInCurve: Curves.easeOutCubic,
+                  switchOutCurve: Curves.easeInCubic,
+                  child: Column(
+                    key: ValueKey<String>('$quoteText|${author ?? ''}|${dateLabel ?? ''}'),
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Text(
+                        quoteText,
+                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                              color: AppTheme.textPrimary,
+                            ),
                       ),
-                ),
-                if (author != null &&
-                    author!.isNotEmpty &&
-                    !quoteText.contains(author!)) ...<Widget>[
-                  const SizedBox(height: 4),
-                  Text(
-                    dateLabel != null && dateLabel!.isNotEmpty
-                        ? '— $author • $dateLabel'
-                        : '— $author',
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: AppTheme.textSecondary,
-                          fontStyle: FontStyle.italic,
+                      if (author != null &&
+                          author!.isNotEmpty &&
+                          !quoteText.contains(author!)) ...<Widget>[
+                        const SizedBox(height: 4),
+                        Text(
+                          dateLabel != null && dateLabel!.isNotEmpty
+                              ? '— $author • $dateLabel'
+                              : '— $author',
+                          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                                color: AppTheme.textSecondary,
+                                fontStyle: FontStyle.italic,
+                              ),
                         ),
+                      ],
+                    ],
                   ),
-                ],
+                ),
               ],
             ),
           ),

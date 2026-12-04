@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
+import '../../../core/router/app_router.dart';
 import '../../../core/router/app_routes.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/responsive.dart';
@@ -78,9 +79,10 @@ class OwnerProfileScreen extends StatelessWidget {
     final OwnerPgProvider ownerProvider = context.read<OwnerPgProvider>();
     final NotificationProvider notificationProvider =
         context.read<NotificationProvider>();
+    final ScaffoldMessengerState? messenger =
+        ScaffoldMessenger.maybeOf(context);
 
     await notificationProvider.removeDeviceOnLogout();
-    await authProvider.logout();
     ownerProvider.reset();
     notificationProvider.reset();
     try {
@@ -89,12 +91,15 @@ class OwnerProfileScreen extends StatelessWidget {
         context.read<ChatProvider>().reset();
       }
     } catch (_) {}
+    await authProvider.logout();
 
-    if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
+    if (messenger != null && messenger.mounted) {
+      messenger.showSnackBar(
         const SnackBar(content: Text('Logged out successfully')),
       );
-      context.go(AppRoutes.welcome);
+    }
+    if (context.mounted) {
+      AppRouter.navigateIfNeeded(context, AppRoutes.login);
     }
   }
 

@@ -282,6 +282,7 @@ class _UserHomeScreenState extends State<UserHomeScreen> {
                             child: ErrorBanner(message: pgProvider.homeError!),
                           ),
                         _PgHorizontalSection(
+                          sectionKey: 'nearby',
                           title: 'Nearby PG Listings',
                           subtitle:
                               'Around ${pgProvider.selectedLocation.label}',
@@ -296,6 +297,7 @@ class _UserHomeScreenState extends State<UserHomeScreen> {
                         ),
                         SizedBox(height: sectionGap),
                         _PgHorizontalSection(
+                          sectionKey: 'recent',
                           title: 'Recently Added',
                           subtitle: 'Fresh listings from verified owners',
                           pgs: pgProvider.recentPgs,
@@ -691,6 +693,7 @@ class _HomeQuickActionsRow extends StatelessWidget {
 
 class _PgHorizontalSection extends StatelessWidget {
   const _PgHorizontalSection({
+    required this.sectionKey,
     required this.title,
     required this.subtitle,
     required this.pgs,
@@ -702,6 +705,7 @@ class _PgHorizontalSection extends StatelessWidget {
     required this.onSeeAll,
   });
 
+  final String sectionKey;
   final String title;
   final String subtitle;
   final List<PgModel> pgs;
@@ -780,28 +784,38 @@ class _PgHorizontalSection extends StatelessWidget {
                 for (int index = 0; index < pgs.length; index++) ...<Widget>[
                   SizedBox(
                     width: cardWidth,
-                    child: PgCard(
-                      pg: pgs[index],
-                      compact: true,
-                      isFavourite: favProvider.isFavourite(pgs[index].id),
-                      isCompared:
-                          pgProvider.isSelectedForCompare(pgs[index].id),
-                      onToggleCompare: () {
-                        final bool ok = pgProvider.toggleCompare(pgs[index]);
-                        if (!ok) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text(
-                                'You can compare up to ${PgProvider.maxComparePgs} PG listings at a time.',
+                    child: FadeSlideEntrance(
+                      delay: Duration(
+                        milliseconds: 40 * index.clamp(0, 5),
+                      ),
+                      child: PgCard(
+                        pg: pgs[index],
+                        compact: true,
+                        heroTag: 'home_${sectionKey}_${pgs[index].id}',
+                        isFavourite: favProvider.isFavourite(pgs[index].id),
+                        isCompared:
+                            pgProvider.isSelectedForCompare(pgs[index].id),
+                        onToggleCompare: () {
+                          final bool ok = pgProvider.toggleCompare(pgs[index]);
+                          if (!ok) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text(
+                                  'You can compare up to ${PgProvider.maxComparePgs} PG listings at a time.',
+                                ),
                               ),
-                            ),
-                          );
-                        }
-                      },
-                      onToggleFavourite: () =>
-                          favProvider.toggleFavourite(pgs[index]),
-                      onViewDetails: () =>
-                          context.push(AppRoutes.pgDetailsPath(pgs[index].id)),
+                            );
+                          }
+                        },
+                        onToggleFavourite: () =>
+                            favProvider.toggleFavourite(pgs[index]),
+                        onViewDetails: () => context.push(
+                          AppRoutes.pgDetailsPath(
+                            pgs[index].id,
+                            heroTag: 'home_${sectionKey}_${pgs[index].id}',
+                          ),
+                        ),
+                      ),
                     ),
                   ),
                   if (index < pgs.length - 1) const SizedBox(width: 14),
@@ -1034,29 +1048,38 @@ class _SmartRecommendationsSection extends StatelessWidget {
                     index++) ...<Widget>[
                   SizedBox(
                     width: cardWidth,
-                    child: RecommendedPgCard(
-                      recommendation: recommendations[index],
-                      isFavourite:
-                          favProvider.isFavourite(recommendations[index].pg.id),
-                      isCompared: pgProvider
-                          .isSelectedForCompare(recommendations[index].pg.id),
-                      onToggleCompare: () {
-                        final bool ok =
-                            pgProvider.toggleCompare(recommendations[index].pg);
-                        if (!ok) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text(
-                                'You can compare up to ${PgProvider.maxComparePgs} PG listings at a time.',
+                    child: FadeSlideEntrance(
+                      delay: Duration(
+                        milliseconds: 40 * index.clamp(0, 5),
+                      ),
+                      child: RecommendedPgCard(
+                        recommendation: recommendations[index],
+                        heroTag: 'home_rec_${recommendations[index].pg.id}',
+                        isFavourite:
+                            favProvider.isFavourite(recommendations[index].pg.id),
+                        isCompared: pgProvider
+                            .isSelectedForCompare(recommendations[index].pg.id),
+                        onToggleCompare: () {
+                          final bool ok =
+                              pgProvider.toggleCompare(recommendations[index].pg);
+                          if (!ok) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text(
+                                  'You can compare up to ${PgProvider.maxComparePgs} PG listings at a time.',
+                                ),
                               ),
-                            ),
-                          );
-                        }
-                      },
-                      onToggleFavourite: () => favProvider
-                          .toggleFavourite(recommendations[index].pg),
-                      onViewDetails: () => context.push(
-                        AppRoutes.pgDetailsPath(recommendations[index].pg.id),
+                            );
+                          }
+                        },
+                        onToggleFavourite: () => favProvider
+                            .toggleFavourite(recommendations[index].pg),
+                        onViewDetails: () => context.push(
+                          AppRoutes.pgDetailsPath(
+                            recommendations[index].pg.id,
+                            heroTag: 'home_rec_${recommendations[index].pg.id}',
+                          ),
+                        ),
                       ),
                     ),
                   ),

@@ -210,7 +210,7 @@ const login = async ({ email, password }) => {
  * links or creates a User account cleanly (never assigning owner role),
  * and issues a standard application JWT.
  */
-const loginWithGoogle = async (idToken, { requireExisting = false } = {}) => {
+const loginWithGoogle = async (idToken, { requireExisting = true } = {}) => {
   const { googleId, email: normalizedEmail, name: verifiedName, picture } =
     await verifyGoogleIdToken(idToken);
 

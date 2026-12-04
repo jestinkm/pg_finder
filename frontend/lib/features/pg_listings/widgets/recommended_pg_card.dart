@@ -16,6 +16,7 @@ class RecommendedPgCard extends StatelessWidget {
     required this.onViewDetails,
     this.isCompared = false,
     this.onToggleCompare,
+    this.heroTag,
   });
 
   final RecommendedPg recommendation;
@@ -24,6 +25,7 @@ class RecommendedPgCard extends StatelessWidget {
   final VoidCallback onViewDetails;
   final bool isCompared;
   final VoidCallback? onToggleCompare;
+  final String? heroTag;
 
   @override
   Widget build(BuildContext context) {
@@ -57,33 +59,48 @@ class RecommendedPgCard extends StatelessWidget {
                     fit: StackFit.expand,
                     children: <Widget>[
                       if (photoUrl != null && photoUrl.isNotEmpty)
-                        Image.network(
-                          photoUrl,
-                          fit: BoxFit.cover,
-                          loadingBuilder: (
-                            BuildContext context,
-                            Widget child,
-                            ImageChunkEvent? loadingProgress,
-                          ) {
-                            if (loadingProgress == null) return child;
-                            return const DecoratedBox(
-                              decoration: BoxDecoration(color: AppTheme.softTeal),
-                              child: Center(
-                                child: SizedBox(
-                                  width: 24,
-                                  height: 24,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2.2,
-                                    color: AppTheme.teal,
-                                  ),
-                                ),
-                              ),
-                            );
-                          },
-                          errorBuilder: (_, __, ___) => _PlaceholderBanner(),
-                        )
+                        () {
+                          final Widget img = Image.network(
+                            photoUrl,
+                            fit: BoxFit.cover,
+                            frameBuilder: (
+                              BuildContext context,
+                              Widget child,
+                              int? frame,
+                              bool wasSynchronouslyLoaded,
+                            ) {
+                              if (wasSynchronouslyLoaded ||
+                                  MediaQuery.disableAnimationsOf(context)) {
+                                return child;
+                              }
+                              return AnimatedOpacity(
+                                opacity: frame == null ? 0.0 : 1.0,
+                                duration: const Duration(milliseconds: 240),
+                                curve: Curves.easeOut,
+                                child: child,
+                              );
+                            },
+                            loadingBuilder: (
+                              BuildContext context,
+                              Widget child,
+                              ImageChunkEvent? loadingProgress,
+                            ) {
+                              if (loadingProgress == null) return child;
+                              return const PgShimmerBox(
+                                height: double.infinity,
+                                borderRadius: 0,
+                              );
+                            },
+                            errorBuilder: (_, __, ___) => _PlaceholderBanner(),
+                          );
+                          return (heroTag != null && heroTag!.isNotEmpty)
+                              ? Hero(tag: heroTag!, child: img)
+                              : img;
+                        }()
                       else
-                        _PlaceholderBanner(),
+                        (heroTag != null && heroTag!.isNotEmpty)
+                            ? Hero(tag: heroTag!, child: _PlaceholderBanner())
+                            : _PlaceholderBanner(),
                       Positioned(
                         top: 10,
                         left: 10,

@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import '../constants/user_role.dart';
 import '../../features/auth/models/auth_response_model.dart';
 import '../../features/auth/providers/auth_provider.dart';
+import '../../features/auth/screens/complete_profile_screen.dart';
 import '../../features/auth/screens/login_screen.dart';
 import '../../features/auth/screens/owner_registration_screen.dart';
 import '../../features/auth/screens/role_selection_screen.dart';
@@ -30,6 +31,19 @@ class AppRouter {
   AppRouter(this._authProvider);
 
   final AuthProvider _authProvider;
+
+  /// Navigates with [GoRouter.go] only if [GoRouter] has not already moved to
+  /// [target] via its `refreshListenable` redirect, preventing duplicate
+  /// dashboard or auth-screen openings.
+  static void navigateIfNeeded(BuildContext context, String target) {
+    final GoRouter? router = GoRouter.maybeOf(context);
+    if (router == null) return;
+    final String currentPath =
+        router.routerDelegate.currentConfiguration.uri.path;
+    if (currentPath != target) {
+      router.go(target);
+    }
+  }
 
   static const Set<String> _publicAuthRoutes = <String>{
     AppRoutes.welcome,
@@ -65,11 +79,19 @@ class AppRouter {
       final bool isAuthenticated = _authProvider.isAuthenticated;
 
       if (!isAuthenticated && !_publicAuthRoutes.contains(location)) {
-        return AppRoutes.welcome;
+        return AppRoutes.login;
       }
 
-      if (isAuthenticated && _publicAuthRoutes.contains(location)) {
-        return AppRoutes.homeRouteForRole(_authProvider.user!.role);
+      if (isAuthenticated) {
+        final bool incompleteProfile = _authProvider.user!.isProfileIncomplete;
+        if (incompleteProfile && location != AppRoutes.completeProfile) {
+          return AppRoutes.completeProfile;
+        }
+        if (!incompleteProfile &&
+            (_publicAuthRoutes.contains(location) ||
+                location == AppRoutes.completeProfile)) {
+          return AppRoutes.homeRouteForRole(_authProvider.user!.role);
+        }
       }
 
       if (isAuthenticated &&
@@ -141,6 +163,14 @@ class AppRouter {
             child: OwnerRegistrationScreen(googlePrefill: prefill),
           );
         },
+      ),
+      GoRoute(
+        path: AppRoutes.completeProfile,
+        pageBuilder: (BuildContext context, GoRouterState state) =>
+            _buildTransitionPage(
+          key: state.pageKey,
+          child: const CompleteProfileScreen(),
+        ),
       ),
       GoRoute(
         path: AppRoutes.userHome,
@@ -247,7 +277,9 @@ class AppRouter {
         pageBuilder: (BuildContext context, GoRouterState state) =>
             _buildTransitionPage(
           key: state.pageKey,
-          child: const OwnerBookingsScreen(),
+          child: OwnerBookingsScreen(
+            highlightedBookingId: state.uri.queryParameters['bookingId'],
+          ),
         ),
       ),
       GoRoute(
@@ -257,6 +289,7 @@ class AppRouter {
           key: state.pageKey,
           child: PgDetailsScreen(
             pgId: state.pathParameters['id'] ?? '',
+            heroTag: state.uri.queryParameters['heroTag'],
           ),
         ),
       ),

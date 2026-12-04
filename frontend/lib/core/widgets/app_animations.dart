@@ -25,6 +25,7 @@ class FadeSlideEntrance extends StatefulWidget {
 class _FadeSlideEntranceState extends State<FadeSlideEntrance>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller;
+  late final CurvedAnimation _curve;
   late final Animation<double> _opacity;
   late final Animation<Offset> _offset;
   bool _started = false;
@@ -36,15 +37,15 @@ class _FadeSlideEntranceState extends State<FadeSlideEntrance>
       vsync: this,
       duration: widget.duration,
     );
-    final CurvedAnimation curve = CurvedAnimation(
+    _curve = CurvedAnimation(
       parent: _controller,
       curve: Curves.easeOutCubic,
     );
-    _opacity = curve;
+    _opacity = _curve;
     _offset = Tween<Offset>(
       begin: widget.beginOffset,
       end: Offset.zero,
-    ).animate(curve);
+    ).animate(_curve);
   }
 
   @override
@@ -71,6 +72,7 @@ class _FadeSlideEntranceState extends State<FadeSlideEntrance>
 
   @override
   void dispose() {
+    _curve.dispose();
     _controller.dispose();
     super.dispose();
   }
@@ -205,6 +207,297 @@ class _AnimatedFavouriteButtonState extends State<AnimatedFavouriteButton> {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Smooth soft-gradient backdrop for authentication screens with a gentle
+/// finite entrance transition that settles cleanly and honors reduced motion.
+class AnimatedAuthBackground extends StatefulWidget {
+  const AnimatedAuthBackground({
+    super.key,
+    required this.child,
+  });
+
+  final Widget child;
+
+  @override
+  State<AnimatedAuthBackground> createState() => _AnimatedAuthBackgroundState();
+}
+
+class _AnimatedAuthBackgroundState extends State<AnimatedAuthBackground> {
+  bool _entered = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && !_entered) {
+        setState(() => _entered = true);
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bool disableMotion = MediaQuery.disableAnimationsOf(context);
+    final bool active = _entered || disableMotion;
+
+    return AnimatedContainer(
+      duration: disableMotion ? Duration.zero : const Duration(milliseconds: 380),
+      curve: Curves.easeOutCubic,
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: active ? Alignment.topLeft : Alignment.topCenter,
+          end: active ? Alignment.bottomRight : Alignment.bottomLeft,
+          colors: <Color>[
+            AppTheme.softTeal.withValues(alpha: active ? 0.55 : 0.3),
+            AppTheme.background,
+            const Color(0xFFE0F2FE).withValues(alpha: active ? 0.45 : 0.2),
+          ],
+          stops: const <double>[0.0, 0.55, 1.0],
+        ),
+      ),
+      child: widget.child,
+    );
+  }
+}
+
+/// Animated badge wrapper that smoothly scales in/out when unread count changes.
+class AnimatedNotificationBadge extends StatelessWidget {
+  const AnimatedNotificationBadge({
+    super.key,
+    required this.count,
+    required this.child,
+  });
+
+  final int count;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final bool disableMotion = MediaQuery.disableAnimationsOf(context);
+    return Badge(
+      isLabelVisible: count > 0,
+      label: AnimatedSwitcher(
+        duration:
+            disableMotion ? Duration.zero : const Duration(milliseconds: 220),
+        transitionBuilder: (Widget item, Animation<double> animation) =>
+            ScaleTransition(scale: animation, child: item),
+        child: Text(
+          count > 99 ? '99+' : '$count',
+          key: ValueKey<int>(count),
+        ),
+      ),
+      child: child,
+    );
+  }
+}
+
+/// Subtle bottom navigation icon scale/crossfade transition.
+class AnimatedNavIcon extends StatelessWidget {
+  const AnimatedNavIcon({
+    super.key,
+    required this.icon,
+    required this.selected,
+  });
+
+  final IconData icon;
+  final bool selected;
+
+  @override
+  Widget build(BuildContext context) {
+    final bool disableMotion = MediaQuery.disableAnimationsOf(context);
+    return AnimatedScale(
+      scale: selected && !disableMotion ? 1.12 : 1.0,
+      duration:
+          disableMotion ? Duration.zero : const Duration(milliseconds: 200),
+      curve: Curves.easeOutCubic,
+      child: Icon(icon),
+    );
+  }
+}
+
+/// Lightweight 3-dot wave indicator shown while the other chat participant types.
+class AnimatedTypingIndicator extends StatefulWidget {
+  const AnimatedTypingIndicator({super.key});
+
+  @override
+  State<AnimatedTypingIndicator> createState() =>
+      _AnimatedTypingIndicatorState();
+}
+
+class _AnimatedTypingIndicatorState extends State<AnimatedTypingIndicator>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 900),
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _controller.stop();
+    } else if (!_controller.isAnimating) {
+      _controller.repeat();
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bool disableMotion = MediaQuery.disableAnimationsOf(context);
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 10),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        decoration: BoxDecoration(
+          color: AppTheme.surface,
+          borderRadius: const BorderRadius.only(
+            topLeft: Radius.circular(16),
+            topRight: Radius.circular(16),
+            bottomRight: Radius.circular(16),
+            bottomLeft: Radius.circular(4),
+          ),
+          border: Border.all(color: AppTheme.borderColor),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: List<Widget>.generate(3, (int index) {
+            if (disableMotion) {
+              return Container(
+                width: 7,
+                height: 7,
+                margin: EdgeInsets.only(right: index < 2 ? 5 : 0),
+                decoration: const BoxDecoration(
+                  color: AppTheme.teal,
+                  shape: BoxShape.circle,
+                ),
+              );
+            }
+            return AnimatedBuilder(
+              animation: _controller,
+              builder: (_, __) {
+                final double t = (_controller.value + index * 0.2) % 1.0;
+                final double wave = (1.0 - (2.0 * (t - 0.5)).abs()).clamp(0, 1);
+                return Transform.translate(
+                  offset: Offset(0, -3.0 * wave),
+                  child: Opacity(
+                    opacity: 0.4 + 0.6 * wave,
+                    child: Container(
+                      width: 7,
+                      height: 7,
+                      margin: EdgeInsets.only(right: index < 2 ? 5 : 0),
+                      decoration: const BoxDecoration(
+                        color: AppTheme.teal,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                  ),
+                );
+              },
+            );
+          }),
+        ),
+      ),
+    );
+  }
+}
+
+/// Lightweight built-in shimmer box for loading skeleton placeholders.
+class PgShimmerBox extends StatefulWidget {
+  const PgShimmerBox({
+    super.key,
+    required this.height,
+    this.width = double.infinity,
+    this.borderRadius = 12,
+  });
+
+  final double height;
+  final double width;
+  final double borderRadius;
+
+  @override
+  State<PgShimmerBox> createState() => _PgShimmerBoxState();
+}
+
+class _PgShimmerBoxState extends State<PgShimmerBox>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1100),
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _controller.stop();
+    } else if (!_controller.isAnimating) {
+      _controller.repeat();
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bool disableMotion = MediaQuery.disableAnimationsOf(context);
+    if (disableMotion) {
+      return Container(
+        width: widget.width,
+        height: widget.height,
+        decoration: BoxDecoration(
+          color: const Color(0xFFE2E8F0),
+          borderRadius: BorderRadius.circular(widget.borderRadius),
+        ),
+      );
+    }
+
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (_, __) {
+        final double slide = -1.0 + 2.0 * _controller.value;
+        return Container(
+          width: widget.width,
+          height: widget.height,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(widget.borderRadius),
+            gradient: LinearGradient(
+              begin: Alignment(slide - 1.0, 0),
+              end: Alignment(slide + 1.0, 0),
+              colors: const <Color>[
+                Color(0xFFE2E8F0),
+                Color(0xFFF1F5F9),
+                Color(0xFFE2E8F0),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 }

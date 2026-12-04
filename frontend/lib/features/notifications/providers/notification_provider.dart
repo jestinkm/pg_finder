@@ -73,7 +73,7 @@ class NotificationProvider extends ChangeNotifier {
   Future<void> initForUser({
     required String userId,
     void Function(String pgId)? onOpenPg,
-    VoidCallback? onOpenOwnerBookings,
+    void Function(String? bookingId)? onOpenOwnerBookings,
     VoidCallback? onOpenMyBookings,
     void Function(String conversationId)? onOpenChat,
     VoidCallback? onOpenNotifications,
@@ -150,7 +150,7 @@ class NotificationProvider extends ChangeNotifier {
   void handleNotificationData(
     Map<String, dynamic> data, {
     void Function(String pgId)? onOpenPg,
-    VoidCallback? onOpenOwnerBookings,
+    void Function(String? bookingId)? onOpenOwnerBookings,
     VoidCallback? onOpenMyBookings,
     void Function(String conversationId)? onOpenChat,
     VoidCallback? onOpenNotifications,
@@ -158,6 +158,8 @@ class NotificationProvider extends ChangeNotifier {
     final String? type = data['type']?.toString();
     final String? pgId = data['pgId']?.toString();
     final String? conversationId = data['conversationId']?.toString();
+    final String? bookingId =
+        data['requestId']?.toString() ?? data['bookingId']?.toString();
 
     if (type == 'chat_message' &&
         conversationId != null &&
@@ -177,7 +179,7 @@ class NotificationProvider extends ChangeNotifier {
 
     if (type == 'booking_request') {
       if (onOpenOwnerBookings != null) {
-        onOpenOwnerBookings();
+        onOpenOwnerBookings(bookingId);
         return;
       }
     }

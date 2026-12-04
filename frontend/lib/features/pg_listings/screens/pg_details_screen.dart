@@ -26,9 +26,11 @@ class PgDetailsScreen extends StatefulWidget {
   const PgDetailsScreen({
     super.key,
     required this.pgId,
+    this.heroTag,
   });
 
   final String pgId;
+  final String? heroTag;
 
   @override
   State<PgDetailsScreen> createState() => _PgDetailsScreenState();
@@ -36,6 +38,7 @@ class PgDetailsScreen extends StatefulWidget {
 
 class _PgDetailsScreenState extends State<PgDetailsScreen> {
   int _currentPhotoIndex = 0;
+  bool _featuresExpanded = true;
 
   @override
   void initState() {
@@ -277,50 +280,137 @@ class _PgDetailsScreenState extends State<PgDetailsScreen> {
                       borderRadius: BorderRadius.circular(22),
                       child: SizedBox(
                         height: heroHeight,
-                        child: pg.resolvedPhotos.isNotEmpty
-                            ? Stack(
-                                fit: StackFit.expand,
-                                children: <Widget>[
-                                  PageView.builder(
-                                    itemCount: pg.resolvedPhotos.length,
-                                    onPageChanged: (int index) {
-                                      setState(() => _currentPhotoIndex = index);
-                                    },
-                                    itemBuilder: (_, int index) => Image.network(
-                                      pg.resolvedPhotos[index],
-                                      fit: BoxFit.cover,
-                                      errorBuilder: (_, __, ___) =>
-                                          _FallbackHero(),
+                        child: () {
+                          final Widget gallery = pg.resolvedPhotos.isNotEmpty
+                              ? Stack(
+                                  fit: StackFit.expand,
+                                  children: <Widget>[
+                                    PageView.builder(
+                                      itemCount: pg.resolvedPhotos.length,
+                                      onPageChanged: (int index) {
+                                        setState(() => _currentPhotoIndex = index);
+                                      },
+                                      itemBuilder: (_, int index) => Image.network(
+                                        pg.resolvedPhotos[index],
+                                        fit: BoxFit.cover,
+                                        frameBuilder: (
+                                          BuildContext context,
+                                          Widget child,
+                                          int? frame,
+                                          bool wasSynchronouslyLoaded,
+                                        ) {
+                                          if (wasSynchronouslyLoaded ||
+                                              MediaQuery.disableAnimationsOf(context)) {
+                                            return child;
+                                          }
+                                          return AnimatedOpacity(
+                                            opacity: frame == null ? 0.0 : 1.0,
+                                            duration: const Duration(milliseconds: 240),
+                                            curve: Curves.easeOut,
+                                            child: child,
+                                          );
+                                        },
+                                        errorBuilder: (_, __, ___) =>
+                                            _FallbackHero(),
+                                      ),
                                     ),
-                                  ),
-                                  if (pg.resolvedPhotos.length > 1)
-                                    Positioned(
-                                      right: 12,
-                                      bottom: 12,
-                                      child: Container(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 10,
-                                          vertical: 4,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          color: Colors.black
-                                              .withValues(alpha: 0.62),
-                                          borderRadius:
-                                              BorderRadius.circular(12),
-                                        ),
-                                        child: Text(
-                                          '${_currentPhotoIndex + 1} / ${pg.resolvedPhotos.length}',
-                                          style: const TextStyle(
-                                            color: Colors.white,
-                                            fontSize: 12,
-                                            fontWeight: FontWeight.w600,
+                                    if (pg.resolvedPhotos.length > 1) ...<Widget>[
+                                      Positioned(
+                                        left: 12,
+                                        bottom: 14,
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: List<Widget>.generate(
+                                            pg.resolvedPhotos.length,
+                                            (int idx) {
+                                              final bool active = idx == _currentPhotoIndex;
+                                              return AnimatedContainer(
+                                                duration: MediaQuery.disableAnimationsOf(context)
+                                                    ? Duration.zero
+                                                    : const Duration(milliseconds: 220),
+                                                curve: Curves.easeOutCubic,
+                                                width: active ? 18 : 6,
+                                                height: 6,
+                                                margin: const EdgeInsets.only(right: 5),
+                                                decoration: BoxDecoration(
+                                                  color: active
+                                                      ? Colors.white
+                                                      : Colors.white.withValues(alpha: 0.55),
+                                                  borderRadius: BorderRadius.circular(4),
+                                                ),
+                                              );
+                                            },
                                           ),
                                         ),
                                       ),
-                                    ),
-                                ],
-                              )
-                            : _FallbackHero(),
+                                      Positioned(
+                                        right: 12,
+                                        bottom: 12,
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 10,
+                                            vertical: 4,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: Colors.black.withValues(alpha: 0.62),
+                                            borderRadius: BorderRadius.circular(12),
+                                          ),
+                                          child: AnimatedSwitcher(
+                                            duration: MediaQuery.disableAnimationsOf(context)
+                                                ? Duration.zero
+                                                : const Duration(milliseconds: 180),
+                                            child: Text(
+                                              '${_currentPhotoIndex + 1} / ${pg.resolvedPhotos.length}',
+                                              key: ValueKey<int>(_currentPhotoIndex),
+                                              style: const TextStyle(
+                                                color: Colors.white,
+                                                fontSize: 12,
+                                                fontWeight: FontWeight.w600,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ],
+                                )
+                              : _FallbackHero();
+                          final String? tag = widget.heroTag;
+                          if (tag != null && tag.isNotEmpty) {
+                            return Hero(
+                              tag: tag,
+                              flightShuttleBuilder: (
+                                BuildContext flightContext,
+                                Animation<double> animation,
+                                HeroFlightDirection flightDirection,
+                                BuildContext fromHeroContext,
+                                BuildContext toHeroContext,
+                              ) {
+                                final String? activePhoto =
+                                    pg.resolvedPhotos.isNotEmpty
+                                        ? pg.resolvedPhotos[_currentPhotoIndex
+                                            .clamp(0, pg.resolvedPhotos.length - 1)]
+                                        : null;
+                                return Material(
+                                  type: MaterialType.transparency,
+                                  child: ClipRRect(
+                                    borderRadius: BorderRadius.circular(22),
+                                    child: activePhoto != null
+                                        ? Image.network(
+                                            activePhoto,
+                                            fit: BoxFit.cover,
+                                            errorBuilder: (_, __, ___) =>
+                                                _FallbackHero(),
+                                          )
+                                        : _FallbackHero(),
+                                  ),
+                                );
+                              },
+                              child: gallery,
+                            );
+                          }
+                          return gallery;
+                        }(),
                       ),
                     ),
                     const SizedBox(height: 18),
@@ -396,27 +486,65 @@ class _PgDetailsScreenState extends State<PgDetailsScreen> {
                     ),
                     if (pg.features.isNotEmpty) ...<Widget>[
                       const SizedBox(height: 22),
-                      Text(
-                        'Amenities & Features',
-                        style: Theme.of(context).textTheme.titleLarge,
-                      ),
-                      const SizedBox(height: 10),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: pg.features
-                            .map(
-                              (String feature) => Chip(
-                                avatar: const Icon(
-                                  Icons.check_circle_outline_rounded,
-                                  size: 16,
-                                  color: AppTheme.teal,
+                      InkWell(
+                        onTap: () => setState(
+                          () => _featuresExpanded = !_featuresExpanded,
+                        ),
+                        borderRadius: BorderRadius.circular(10),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 4),
+                          child: Row(
+                            children: <Widget>[
+                              Expanded(
+                                child: Text(
+                                  'Amenities & Features',
+                                  style: Theme.of(context).textTheme.titleLarge,
                                 ),
-                                label: Text(feature),
-                                backgroundColor: Colors.white,
                               ),
-                            )
-                            .toList(),
+                              AnimatedRotation(
+                                turns: _featuresExpanded ? 0.5 : 0.0,
+                                duration: MediaQuery.disableAnimationsOf(context)
+                                    ? Duration.zero
+                                    : const Duration(milliseconds: 220),
+                                curve: Curves.easeOutCubic,
+                                child: const Icon(
+                                  Icons.expand_more_rounded,
+                                  color: AppTheme.deepBlue,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      AnimatedCrossFade(
+                        duration: MediaQuery.disableAnimationsOf(context)
+                            ? Duration.zero
+                            : const Duration(milliseconds: 240),
+                        sizeCurve: Curves.easeOutCubic,
+                        crossFadeState: _featuresExpanded
+                            ? CrossFadeState.showFirst
+                            : CrossFadeState.showSecond,
+                        firstChild: Padding(
+                          padding: const EdgeInsets.only(top: 10),
+                          child: Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: pg.features
+                                .map(
+                                  (String feature) => Chip(
+                                    avatar: const Icon(
+                                      Icons.check_circle_outline_rounded,
+                                      size: 16,
+                                      color: AppTheme.teal,
+                                    ),
+                                    label: Text(feature),
+                                    backgroundColor: Colors.white,
+                                  ),
+                                )
+                                .toList(),
+                          ),
+                        ),
+                        secondChild: const SizedBox.shrink(),
                       ),
                     ],
                     const SizedBox(height: 22),
