@@ -19,6 +19,156 @@ const CONVERSATION_POPULATE_PATHS = [
   { path: 'owner', select: USER_PUBLIC_FIELDS },
 ];
 
+const normalizeId = (value) => {
+  if (!value) return '';
+  if (typeof value === 'string') return value.trim();
+  if (value instanceof mongoose.Types.ObjectId) return value.toString();
+  if (typeof value === 'object') {
+    if (value._id && value._id !== value) return normalizeId(value._id);
+    if (value.id && value.id !== value) return normalizeId(value.id);
+  }
+  return String(value).trim();
+};
+
+const toObjectId = (value) => {
+  const id = normalizeId(value);
+  return mongoose.Types.ObjectId.isValid(id)
+    ? new mongoose.Types.ObjectId(id)
+    : null;
+};
+
+const buildParticipantIds = (...refs) => {
+  const seen = new Set();
+  const result = [];
+  for (const ref of refs) {
+    if (Array.isArray(ref)) {
+      for (const nested of buildParticipantIds(...ref)) {
+        const key = nested.toString();
+        if (!seen.has(key)) {
+          seen.add(key);
+          result.push(nested);
+        }
+      }
+      continue;
+    }
+    const oid = toObjectId(ref);
+    if (!oid) continue;
+    const key = oid.toString();
+    if (!seen.has(key)) {
+      seen.add(key);
+      result.push(oid);
+    }
+  }
+  return result;
+};
+
+const hasSameParticipantSet = (existing = [], expected = []) => {
+  const a = existing.map(normalizeId).filter(Boolean);
+  const b = expected.map(normalizeId).filter(Boolean);
+  if (a.length !== b.length) return false;
+  const aSet = new Set(a);
+  return b.every((id) => aSet.has(id));
+};
+
+const resolveOtherParticipantId = (conversation, currentUserId) => {
+  const uid = normalizeId(currentUserId);
+  const userIdStr = normalizeId(conversation.user);
+  const ownerIdStr = normalizeId(conversation.owner);
+
+  if (userIdStr && userIdStr === uid && ownerIdStr && ownerIdStr !== uid) {
+    return ownerIdStr;
+  }
+  if (ownerIdStr && ownerIdStr === uid && userIdStr && userIdStr !== uid) {
+    return userIdStr;
+  }
+
+  for (const participant of conversation.participants || []) {
+    const pid = normalizeId(participant);
+    if (pid && pid !== uid) {
+      return pid;
+    }
+  }
+
+  if (userIdStr && userIdStr !== uid) return userIdStr;
+  if (ownerIdStr && ownerIdStr !== uid) return ownerIdStr;
+  return '';
+};
+
+const repairConversationParticipants = async (conversation, callerId = '') => {
+  if (!conversation) return conversation;
+
+  let userIdStr = normalizeId(conversation.user);
+  let ownerIdStr = normalizeId(conversation.owner);
+  const existingParticipants = Array.isArray(conversation.participants)
+    ? conversation.participants
+    : [];
+  const existingParticipantStrs = existingParticipants
+    .map(normalizeId)
+    .filter((id) => mongoose.Types.ObjectId.isValid(id));
+
+  let dirty = false;
+
+  const callerNotInDoc =
+    callerId &&
+    callerId !== userIdStr &&
+    callerId !== ownerIdStr &&
+    !existingParticipantStrs.includes(callerId);
+
+  if ((!ownerIdStr || !userIdStr || callerNotInDoc) && conversation.pg) {
+    const pgId = toObjectId(conversation.pg);
+    if (pgId) {
+      const pg = await PG.findById(pgId).select('owner').lean();
+      if (pg && pg.owner) {
+        const pgOwnerStr = normalizeId(pg.owner);
+        if (!ownerIdStr || (callerId && callerId === pgOwnerStr && ownerIdStr !== pgOwnerStr)) {
+          conversation.owner = pg.owner;
+          ownerIdStr = pgOwnerStr;
+          dirty = true;
+        }
+      }
+    }
+  }
+
+  if (!userIdStr && existingParticipantStrs.length > 0) {
+    const inferredUser = existingParticipantStrs.find((id) => id !== ownerIdStr);
+    if (inferredUser) {
+      conversation.user = toObjectId(inferredUser) || inferredUser;
+      userIdStr = inferredUser;
+      dirty = true;
+    }
+  }
+
+  const repairedParticipants = buildParticipantIds(
+    conversation.user,
+    conversation.owner,
+    existingParticipants
+  );
+
+  if (!hasSameParticipantSet(existingParticipants, repairedParticipants)) {
+    conversation.participants = repairedParticipants;
+    dirty = true;
+  }
+
+  if (dirty) {
+    if (typeof conversation.save === 'function') {
+      await conversation.save();
+    } else if (conversation._id) {
+      await Conversation.updateOne(
+        { _id: conversation._id },
+        {
+          $set: {
+            ...(conversation.user ? { user: conversation.user } : {}),
+            ...(conversation.owner ? { owner: conversation.owner } : {}),
+            participants: repairedParticipants,
+          },
+        }
+      );
+    }
+  }
+
+  return conversation;
+};
+
 // Supports both Mongoose Query and Document without chaining `.populate()` calls.
 const populateConversation = (target) => {
   if (!target) return null;
@@ -28,10 +178,15 @@ const populateConversation = (target) => {
 const assertConversationParticipant = async (
   conversationId,
   userId,
-  userRole = null
+  _userRole = null
 ) => {
   if (!mongoose.Types.ObjectId.isValid(conversationId)) {
     throw new ApiError(400, 'Invalid conversation ID');
+  }
+
+  const uid = normalizeId(userId);
+  if (!uid || !mongoose.Types.ObjectId.isValid(uid)) {
+    throw new ApiError(401, 'Authentication token is required');
   }
 
   const conversation = await Conversation.findById(conversationId);
@@ -39,21 +194,27 @@ const assertConversationParticipant = async (
     throw new ApiError(404, 'Conversation not found');
   }
 
-  const uid = userId.toString();
-  const isUser = conversation.user.toString() === uid;
-  const isOwner = conversation.owner.toString() === uid;
+  await repairConversationParticipants(conversation, uid);
 
-  if (userRole === ROLES.USER && !isUser) {
-    throw new ApiError(403, 'You do not have access to this conversation');
-  }
-  if (userRole === ROLES.OWNER && !isOwner) {
-    throw new ApiError(403, 'You do not have access to this conversation');
-  }
-  if (!isUser && !isOwner) {
+  const userIdStr = normalizeId(conversation.user);
+  const ownerIdStr = normalizeId(conversation.owner);
+  const participantSet = new Set(
+    (conversation.participants || []).map(normalizeId).filter(Boolean)
+  );
+
+  const isUser = Boolean(userIdStr && userIdStr === uid);
+  const isOwner = Boolean(ownerIdStr && ownerIdStr === uid);
+  const isParticipant = participantSet.has(uid);
+
+  if (!isUser && !isOwner && !isParticipant) {
     throw new ApiError(403, 'You do not have access to this conversation');
   }
 
-  return { conversation, isUser, isOwner };
+  return {
+    conversation,
+    isUser,
+    isOwner: isOwner || (!isUser && isParticipant),
+  };
 };
 
 /**
@@ -72,29 +233,67 @@ const startOrGetConversation = async ({
     throw new ApiError(400, 'Invalid PG listing ID');
   }
 
+  const authUserId = toObjectId(userId);
+  if (!authUserId) {
+    throw new ApiError(401, 'Authentication token is required');
+  }
+
   const pg = await PG.findById(pgId).select('_id owner pgName isActive').lean();
   if (!pg || pg.isActive === false || !pg.owner) {
     throw new ApiError(404, 'PG listing not found or unavailable');
   }
 
-  if (pg.owner.toString() === userId.toString()) {
+  const pgOwnerId = toObjectId(pg.owner);
+  if (!pgOwnerId) {
+    throw new ApiError(404, 'PG owner not found');
+  }
+
+  if (normalizeId(pgOwnerId) === normalizeId(authUserId)) {
     throw new ApiError(403, 'PG owners cannot start a chat with their own listing');
   }
 
-  let conversation = await Conversation.findOne({ pg: pgId, user: userId });
+  const expectedParticipants = buildParticipantIds(authUserId, pgOwnerId);
+
+  let conversation = await Conversation.findOne({ pg: pgId, user: authUserId });
+  if (!conversation) {
+    conversation = await Conversation.findOne({
+      pg: pgId,
+      participants: { $all: expectedParticipants },
+    });
+  }
+
   if (!conversation) {
     try {
       conversation = await Conversation.create({
         pg: pgId,
-        user: userId,
-        owner: pg.owner,
+        user: authUserId,
+        owner: pgOwnerId,
+        participants: expectedParticipants,
       });
     } catch (error) {
       if (error && error.code === 11000) {
-        conversation = await Conversation.findOne({ pg: pgId, user: userId });
+        conversation = await Conversation.findOne({ pg: pgId, user: authUserId });
       } else {
         throw error;
       }
+    }
+  } else {
+    let needsSave = false;
+    if (normalizeId(conversation.owner) !== normalizeId(pgOwnerId)) {
+      conversation.owner = pgOwnerId;
+      needsSave = true;
+    }
+    const mergedParticipants = buildParticipantIds(
+      authUserId,
+      pgOwnerId,
+      conversation.participants
+    );
+    if (!hasSameParticipantSet(conversation.participants, mergedParticipants)) {
+      conversation.participants = mergedParticipants;
+      needsSave = true;
+    }
+    if (needsSave) {
+      await conversation.save();
     }
   }
 
@@ -114,30 +313,59 @@ const listUserConversations = async (
   userId,
   { pgId, userRole = null } = {}
 ) => {
-  const roleScopedParticipantFilter =
-    userRole === ROLES.USER
-      ? { user: userId }
-      : userRole === ROLES.OWNER
-        ? { owner: userId }
-        : { $or: [{ user: userId }, { owner: userId }] };
+  const uidObj = toObjectId(userId) || userId;
+  const uid = normalizeId(userId);
+  if (!uid) {
+    throw new ApiError(401, 'Authentication token is required');
+  }
+
+  const participantFilter = {
+    $or: [
+      { participants: uidObj },
+      { user: uidObj },
+      { owner: uidObj },
+    ],
+  };
 
   const filter = {
-    ...roleScopedParticipantFilter,
-    ...(pgId ? { pg: pgId } : {}),
+    ...participantFilter,
+    ...(pgId ? { pg: toObjectId(pgId) || pgId } : {}),
   };
 
   const conversations = await populateConversation(
     Conversation.find(filter).sort({ lastMessageAt: -1, updatedAt: -1 })
   );
 
-  const uid = userId.toString();
+  // Repair legacy conversations missing `participants` without disturbing populated refs.
+  const repairOps = [];
   let totalUnreadCount = 0;
   for (const conv of conversations) {
-    const convUserId = (conv.user?._id || conv.user || '').toString();
-    totalUnreadCount +=
-      convUserId === uid
-        ? conv.userUnreadCount || 0
-        : conv.ownerUnreadCount || 0;
+    const repairedIds = buildParticipantIds(
+      conv.user,
+      conv.owner,
+      conv.participants
+    );
+    if (!hasSameParticipantSet(conv.participants, repairedIds)) {
+      conv.participants = repairedIds;
+      repairOps.push(
+        Conversation.updateOne(
+          { _id: conv._id },
+          { $set: { participants: repairedIds } }
+        ).catch(() => {})
+      );
+    }
+
+    const convUserId = normalizeId(conv.user);
+    const convOwnerId = normalizeId(conv.owner);
+    if (convUserId === uid) {
+      totalUnreadCount += conv.userUnreadCount || 0;
+    } else if (convOwnerId === uid || userRole === ROLES.OWNER) {
+      totalUnreadCount += conv.ownerUnreadCount || 0;
+    }
+  }
+
+  if (repairOps.length > 0) {
+    await Promise.all(repairOps);
   }
 
   return {
@@ -222,9 +450,16 @@ const sendMessage = async ({
     senderRole
   );
 
-  const recipientId = isUser ? conversation.owner : conversation.user;
+  const senderIdStr = normalizeId(senderId);
+  const senderObjId = toObjectId(senderId) || senderId;
+  const recipientIdStr = resolveOtherParticipantId(conversation, senderIdStr);
+  const recipientObjId = toObjectId(recipientIdStr);
+  if (!recipientObjId) {
+    throw new ApiError(400, 'Conversation recipient could not be resolved');
+  }
+
   const recipientViewing = socketService.isUserViewingConversation(
-    recipientId,
+    recipientIdStr,
     conversation._id
   );
   const now = new Date();
@@ -232,8 +467,8 @@ const sendMessage = async ({
   const message = await Message.create({
     conversation: conversation._id,
     pg: conversation.pg,
-    sender: senderId,
-    recipient: recipientId,
+    sender: senderObjId,
+    recipient: recipientObjId,
     text: sanitizedText,
     isRead: recipientViewing,
     ...(recipientViewing ? { readAt: now } : {}),
@@ -244,14 +479,14 @@ const sendMessage = async ({
         $set: {
           lastMessageText: sanitizedText,
           lastMessageAt: now,
-          lastMessageSender: senderId,
+          lastMessageSender: senderObjId,
         },
       }
     : {
         $set: {
           lastMessageText: sanitizedText,
           lastMessageAt: now,
-          lastMessageSender: senderId,
+          lastMessageSender: senderObjId,
         },
         $inc: isUser ? { ownerUnreadCount: 1 } : { userUnreadCount: 1 },
       };
@@ -289,19 +524,19 @@ const sendMessage = async ({
   if (recipientViewing) {
     const readPayload = {
       conversationId: conversation._id.toString(),
-      readerId: recipientId.toString(),
+      readerId: recipientIdStr,
       readAt: now.toISOString(),
       updatedCount: 1,
       conversation: updatedConversation ? updatedConversation.toObject() : null,
     };
-    socketService.emitToUser(senderId, 'chat:messages_read', readPayload);
+    socketService.emitToUser(senderIdStr, 'chat:messages_read', readPayload);
   } else {
     try {
       await notificationService.notifyUserOfChatMessage({
         conversation: updatedConversation || conversation,
         message,
         sender: message.sender,
-        recipientId,
+        recipientId: recipientIdStr,
         pg: updatedConversation?.pg,
       });
     } catch (error) {
@@ -333,12 +568,14 @@ const markConversationRead = async ({
     userRole
   );
 
+  const readerObjId = toObjectId(userId) || userId;
+  const readerIdStr = normalizeId(userId);
   const now = new Date();
   const [updateRes, updatedConversation] = await Promise.all([
     Message.updateMany(
       {
         conversation: conversationId,
-        recipient: userId,
+        recipient: readerObjId,
         isRead: false,
       },
       {
@@ -360,8 +597,8 @@ const markConversationRead = async ({
   ]);
 
   const readPayload = {
-    conversationId: conversationId.toString(),
-    readerId: userId.toString(),
+    conversationId: normalizeId(conversationId),
+    readerId: readerIdStr,
     readAt: now.toISOString(),
     updatedCount: updateRes.modifiedCount || 0,
     conversation: updatedConversation ? updatedConversation.toObject() : null,
@@ -384,7 +621,9 @@ const markConversationRead = async ({
 
 module.exports = {
   assertConversationParticipant,
+  repairConversationParticipants,
   startOrGetConversation,
+  createOrGetConversation: startOrGetConversation,
   listUserConversations,
   getConversationMessages,
   sendMessage,

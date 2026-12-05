@@ -17,6 +17,12 @@ const conversationSchema = new mongoose.Schema(
       ref: 'User',
       required: [true, 'Owner reference is required'],
     },
+    participants: [
+      {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'User',
+      },
+    ],
     lastMessageText: {
       type: String,
       trim: true,
@@ -50,6 +56,7 @@ const conversationSchema = new mongoose.Schema(
 conversationSchema.index({ pg: 1, user: 1 }, { unique: true });
 conversationSchema.index({ user: 1, lastMessageAt: -1, updatedAt: -1 });
 conversationSchema.index({ owner: 1, lastMessageAt: -1, updatedAt: -1 });
+conversationSchema.index({ participants: 1, lastMessageAt: -1, updatedAt: -1 });
 
 const Conversation = mongoose.model('Conversation', conversationSchema);
 

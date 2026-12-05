@@ -23,6 +23,10 @@ const disallowSpoofedParticipantFields = [
   body('ownerId').not().exists().withMessage('Client cannot specify ownerId'),
   body('user').not().exists().withMessage('Client cannot specify user'),
   body('owner').not().exists().withMessage('Client cannot specify owner'),
+  body('participants')
+    .not()
+    .exists()
+    .withMessage('Client cannot specify participants'),
 ];
 
 const startConversationValidation = [

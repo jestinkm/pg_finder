@@ -17,6 +17,7 @@ const DISALLOWED_SOCKET_IDENTITY_KEYS = [
   'ownerId',
   'user',
   'owner',
+  'participants',
   'pgId',
 ];
 
@@ -39,20 +40,31 @@ const extractSocketToken = (socket) => {
   return '';
 };
 
-const userRoom = (userId) => `user:${userId.toString()}`;
+const normalizeSocketRefId = (value) => {
+  if (!value) return '';
+  if (typeof value === 'string') return value.trim();
+  if (typeof value === 'object' && value._id && value._id !== value) {
+    return normalizeSocketRefId(value._id);
+  }
+  return value.toString();
+};
+
+const userRoom = (userId) => `user:${normalizeSocketRefId(userId)}`;
 const conversationRoom = (conversationId) =>
-  `conversation:${conversationId.toString()}`;
+  `conversation:${normalizeSocketRefId(conversationId)}`;
 
 const getIO = () => ioInstance;
 
 const emitToUser = (userId, event, payload) => {
-  if (!ioInstance || !userId) return;
-  ioInstance.to(userRoom(userId)).emit(event, payload);
+  const uid = normalizeSocketRefId(userId);
+  if (!ioInstance || !uid) return;
+  ioInstance.to(userRoom(uid)).emit(event, payload);
 };
 
 const emitToConversation = (conversationId, event, payload) => {
-  if (!ioInstance || !conversationId) return;
-  ioInstance.to(conversationRoom(conversationId)).emit(event, payload);
+  const cid = normalizeSocketRefId(conversationId);
+  if (!ioInstance || !cid) return;
+  ioInstance.to(conversationRoom(cid)).emit(event, payload);
 };
 
 /**
@@ -60,13 +72,12 @@ const emitToConversation = (conversationId, event, payload) => {
  * specified conversation room (i.e. actively viewing that chat thread).
  */
 const isUserViewingConversation = (userId, conversationId) => {
-  if (!ioInstance || !userId || !conversationId) return false;
-  const room = ioInstance.sockets.adapter.rooms.get(
-    conversationRoom(conversationId)
-  );
+  const targetId = normalizeSocketRefId(userId);
+  const cid = normalizeSocketRefId(conversationId);
+  if (!ioInstance || !targetId || !cid) return false;
+  const room = ioInstance.sockets.adapter.rooms.get(conversationRoom(cid));
   if (!room || room.size === 0) return false;
 
-  const targetId = userId.toString();
   for (const socketId of room) {
     const client = ioInstance.sockets.sockets.get(socketId);
     if (client && client.data?.userId === targetId) {

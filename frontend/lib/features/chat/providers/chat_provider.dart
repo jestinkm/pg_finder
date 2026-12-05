@@ -166,19 +166,26 @@ class ChatProvider extends ChangeNotifier {
   }
 
   Future<void> openConversation(String conversationId) async {
-    _activeConversationId = conversationId;
+    final String cleanId = conversationId.trim();
+    if (cleanId.isEmpty) {
+      _messagesError = 'Invalid conversation ID.';
+      notifyListeners();
+      return;
+    }
+
+    _activeConversationId = cleanId;
     _messagesError = null;
-    _socketService.joinConversation(conversationId);
+    _socketService.joinConversation(cleanId);
 
     _isLoadingMessages = true;
     notifyListeners();
 
     try {
       final ConversationMessagesResult res =
-          await _chatService.getMessages(conversationId);
-      _messagesByConversation[conversationId] = res.messages;
+          await _chatService.getMessages(cleanId);
+      _messagesByConversation[cleanId] = res.messages;
       if (res.pagination != null) {
-        _paginationByConversation[conversationId] = res.pagination!;
+        _paginationByConversation[cleanId] = res.pagination!;
       }
       if (res.conversation != null) {
         _upsertConversation(res.conversation!);
@@ -253,8 +260,9 @@ class ChatProvider extends ChangeNotifier {
     required String conversationId,
     required String text,
   }) async {
+    final String cleanId = conversationId.trim();
     final String trimmed = text.trim();
-    if (trimmed.isEmpty || _isSendingMessage) return false;
+    if (cleanId.isEmpty || trimmed.isEmpty || _isSendingMessage) return false;
 
     _isSendingMessage = true;
     _actionError = null;
@@ -265,14 +273,14 @@ class ChatProvider extends ChangeNotifier {
       // REST POST so sending remains resilient if WebSocket is reconnecting.
       if (_isSocketConnected) {
         final Map<String, dynamic>? ack = await _socketService.emitSendMessage(
-          conversationId: conversationId,
+          conversationId: cleanId,
           text: trimmed,
         );
         if (ack != null) {
           if (ack['success'] == true && ack['data'] is Map) {
             final Map<String, dynamic> data =
                 Map<String, dynamic>.from(ack['data'] as Map);
-            _applySentResultData(conversationId, data);
+            _applySentResultData(cleanId, data);
             return true;
           }
           if (ack['success'] == false) {
@@ -284,11 +292,11 @@ class ChatProvider extends ChangeNotifier {
       }
 
       final SendMessageResult res = await _chatService.sendMessage(
-        conversationId: conversationId,
+        conversationId: cleanId,
         text: trimmed,
       );
       if (res.message != null) {
-        _appendUniqueMessage(conversationId, res.message!);
+        _appendUniqueMessage(cleanId, res.message!);
       }
       if (res.conversation != null) {
         _upsertConversation(res.conversation!);

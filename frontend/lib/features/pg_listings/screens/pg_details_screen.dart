@@ -100,12 +100,14 @@ class _PgDetailsScreenState extends State<PgDetailsScreen> {
       return;
     }
 
+    if (pg.id.trim().isEmpty) return;
+
     final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
     final ConversationModel? conv =
         await chatProvider.startOrOpenConversationForPg(pg.id);
     if (!context.mounted) return;
 
-    if (conv != null) {
+    if (conv != null && conv.id.isNotEmpty) {
       context.push(AppRoutes.chatThreadPath(conv.id), extra: conv);
     } else {
       messenger.showSnackBar(

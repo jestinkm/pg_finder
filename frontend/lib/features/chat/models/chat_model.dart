@@ -100,6 +100,14 @@ class ChatParticipant extends Equatable {
       ];
 }
 
+String _extractEntityId(dynamic raw) {
+  if (raw == null) return '';
+  if (raw is Map) {
+    return (raw['_id'] ?? raw['id'] ?? '').toString().trim();
+  }
+  return raw.toString().trim();
+}
+
 class ChatMessageModel extends Equatable {
   const ChatMessageModel({
     required this.id,
@@ -143,10 +151,10 @@ class ChatMessageModel extends Equatable {
   factory ChatMessageModel.fromJson(Map<String, dynamic> json) {
     return ChatMessageModel(
       id: (json['_id'] ?? json['id'] ?? '').toString(),
-      conversationId: (json['conversation'] ?? '').toString(),
-      pgId: (json['pg'] ?? '').toString(),
+      conversationId: _extractEntityId(json['conversation']),
+      pgId: _extractEntityId(json['pg']),
       sender: ChatParticipant.fromDynamic(json['sender']),
-      recipientId: (json['recipient'] ?? '').toString(),
+      recipientId: _extractEntityId(json['recipient']),
       text: (json['text'] ?? '').toString(),
       isRead: json['isRead'] is bool ? json['isRead'] as bool : false,
       readAt: json['readAt'] is String
@@ -178,6 +186,7 @@ class ConversationModel extends Equatable {
     required this.pg,
     required this.user,
     required this.owner,
+    this.participantIds = const <String>[],
     required this.lastMessageText,
     this.lastMessageAt,
     this.lastMessageSenderId,
@@ -190,12 +199,19 @@ class ConversationModel extends Equatable {
   final ChatPgSummary pg;
   final ChatParticipant user;
   final ChatParticipant owner;
+  final List<String> participantIds;
   final String lastMessageText;
   final DateTime? lastMessageAt;
   final String? lastMessageSenderId;
   final int userUnreadCount;
   final int ownerUnreadCount;
   final DateTime? updatedAt;
+
+  bool hasParticipant(String userId) {
+    final String uid = userId.trim();
+    if (uid.isEmpty) return false;
+    return user.id == uid || owner.id == uid || participantIds.contains(uid);
+  }
 
   int unreadCountFor(String currentUserId) {
     if (user.id == currentUserId) return userUnreadCount;
@@ -204,7 +220,8 @@ class ConversationModel extends Equatable {
   }
 
   ChatParticipant counterpartFor(String currentUserId) {
-    return user.id == currentUserId ? owner : user;
+    if (owner.id == currentUserId) return user;
+    return owner;
   }
 
   ConversationModel copyWith({
@@ -219,6 +236,7 @@ class ConversationModel extends Equatable {
       pg: pg,
       user: user,
       owner: owner,
+      participantIds: participantIds,
       lastMessageText: lastMessageText ?? this.lastMessageText,
       lastMessageAt: lastMessageAt ?? this.lastMessageAt,
       lastMessageSenderId: lastMessageSenderId ?? this.lastMessageSenderId,
@@ -229,16 +247,29 @@ class ConversationModel extends Equatable {
   }
 
   factory ConversationModel.fromJson(Map<String, dynamic> json) {
+    final ChatParticipant parsedUser = ChatParticipant.fromDynamic(json['user']);
+    final ChatParticipant parsedOwner =
+        ChatParticipant.fromDynamic(json['owner']);
+    final List<String> parsedParticipants = <String>{
+      if (json['participants'] is List)
+        ...(json['participants'] as List<dynamic>)
+            .map(_extractEntityId)
+            .where((String id) => id.isNotEmpty),
+      if (parsedUser.id.isNotEmpty) parsedUser.id,
+      if (parsedOwner.id.isNotEmpty) parsedOwner.id,
+    }.toList(growable: false);
+
     return ConversationModel(
       id: (json['_id'] ?? json['id'] ?? '').toString(),
       pg: ChatPgSummary.fromDynamic(json['pg']),
-      user: ChatParticipant.fromDynamic(json['user']),
-      owner: ChatParticipant.fromDynamic(json['owner']),
+      user: parsedUser,
+      owner: parsedOwner,
+      participantIds: parsedParticipants,
       lastMessageText: (json['lastMessageText'] ?? '').toString(),
       lastMessageAt: json['lastMessageAt'] is String
           ? DateTime.tryParse(json['lastMessageAt'] as String)
           : null,
-      lastMessageSenderId: json['lastMessageSender']?.toString(),
+      lastMessageSenderId: _extractEntityId(json['lastMessageSender']),
       userUnreadCount: (json['userUnreadCount'] as num?)?.toInt() ?? 0,
       ownerUnreadCount: (json['ownerUnreadCount'] as num?)?.toInt() ?? 0,
       updatedAt: json['updatedAt'] is String
@@ -253,6 +284,7 @@ class ConversationModel extends Equatable {
         pg,
         user,
         owner,
+        participantIds,
         lastMessageText,
         lastMessageAt,
         lastMessageSenderId,
