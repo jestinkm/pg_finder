@@ -79,6 +79,7 @@ class NotificationProvider extends ChangeNotifier {
     VoidCallback? onOpenNotifications,
     bool Function(Map<String, dynamic> data)?
         shouldSuppressForegroundNotification,
+    void Function(Map<String, dynamic> data)? onForegroundNotification,
   }) async {
     if (_activeUserId == userId) return;
     _activeUserId = userId;
@@ -90,6 +91,7 @@ class NotificationProvider extends ChangeNotifier {
         shouldSuppressForegroundNotification:
             shouldSuppressForegroundNotification,
         onDailyQuoteReceived: _applyDailyQuote,
+        onForegroundNotification: onForegroundNotification,
         onNotificationTap: (Map<String, dynamic> data) {
           handleNotificationData(
             data,

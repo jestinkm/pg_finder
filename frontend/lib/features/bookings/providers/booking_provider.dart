@@ -83,6 +83,7 @@ class BookingProvider extends ChangeNotifier {
   }
 
   Future<void> loadMyBookings() async {
+    if (_isLoadingMyBookings) return;
     _isLoadingMyBookings = true;
     _myBookingsError = null;
     notifyListeners();
@@ -100,6 +101,7 @@ class BookingProvider extends ChangeNotifier {
   }
 
   Future<void> loadOwnerBookings() async {
+    if (_isLoadingOwnerBookings) return;
     _isLoadingOwnerBookings = true;
     _ownerBookingsError = null;
     notifyListeners();

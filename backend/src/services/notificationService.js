@@ -1,6 +1,7 @@
 const DailyNotificationLog = require('../models/DailyNotificationLog');
 const DeviceToken = require('../models/DeviceToken');
 const Notification = require('../models/Notification');
+const PG = require('../models/PG');
 const Quote = require('../models/Quote');
 const User = require('../models/User');
 const { ROLES } = require('../constants/roles');
@@ -14,6 +15,15 @@ const {
 const inFlightNewPgIds = new Set();
 const inFlightBookingIds = new Set();
 const inFlightChatMessageIds = new Set();
+
+const normalizeId = (value) => {
+  if (!value) return '';
+  if (typeof value === 'string') return value.trim();
+  if (typeof value === 'object' && value._id && value._id !== value) {
+    return normalizeId(value._id);
+  }
+  return String(value).trim();
+};
 
 /**
  * Redacts email addresses and phone-number-like digit sequences from preview
@@ -214,7 +224,9 @@ const sendNotificationToUsers = async ({
   data = {},
 }) => {
   const uniqueUserIds = [
-    ...new Set((Array.isArray(userIds) ? userIds : []).filter(Boolean).map(String)),
+    ...new Set(
+      (Array.isArray(userIds) ? userIds : []).map(normalizeId).filter(Boolean)
+    ),
   ];
 
   if (uniqueUserIds.length === 0) {
@@ -234,11 +246,23 @@ const sendNotificationToUsers = async ({
     }))
   );
 
-  const fcm = await fcmService.sendToUsers(uniqueUserIds, {
-    title,
-    body,
-    data,
-  });
+  let fcm;
+  try {
+    fcm = await fcmService.sendToUsers(uniqueUserIds, {
+      title,
+      body,
+      data,
+    });
+  } catch (error) {
+    console.error('[Notifications] FCM dispatch failed:', error.message);
+    fcm = {
+      configured: true,
+      sentCount: 0,
+      failureCount: uniqueUserIds.length,
+      invalidTokens: [],
+      errors: [{ code: 'messaging/dispatch-error', message: error.message }],
+    };
+  }
 
   return {
     notifiedUsers: uniqueUserIds.length,
@@ -354,11 +378,11 @@ const sendTestNotification = async (
  * booking enquiry.
  */
 const notifyOwnerOfBookingRequest = async ({ booking, pg, user }) => {
-  const ownerId = (booking.owner?._id || booking.owner || '').toString();
-  const requestId = (booking?._id || '').toString();
+  const ownerId = normalizeId(booking?.owner || pg?.owner);
+  const requestId = normalizeId(booking?._id || booking);
   if (!ownerId || !requestId) return null;
 
-  const applicantId = (booking.user?._id || booking.user || user?._id || '').toString();
+  const applicantId = normalizeId(booking?.user || user?._id || user);
   if (applicantId && applicantId === ownerId) {
     return null;
   }
@@ -379,15 +403,21 @@ const notifyOwnerOfBookingRequest = async ({ booking, pg, user }) => {
       return null;
     }
 
-    const pgId = (pg?._id || booking.pg?._id || booking.pg || '').toString();
-    const pgName = String(pg?.pgName || booking.pg?.pgName || 'your PG').trim();
-    const seekerName = String(user?.name || booking.user?.name || 'A PG seeker').trim();
-    const moveInLabel = booking.moveInDate
+    const pgId = normalizeId(pg?._id || pg || booking?.pg);
+    const pgName =
+      redactSensitiveContactInfo(
+        String(pg?.pgName || booking?.pg?.pgName || '').trim()
+      ) || 'your PG';
+    const seekerName =
+      redactSensitiveContactInfo(
+        String(user?.name || booking?.user?.name || '').trim()
+      ) || 'A PG seeker';
+    const moveInLabel = booking?.moveInDate
       ? new Date(booking.moveInDate).toISOString().split('T')[0]
       : '';
-    const duration = String(booking.duration || '').trim();
+    const duration = String(booking?.duration || '').trim();
     const safeMessagePreview = redactSensitiveContactInfo(
-      String(booking.message || '').trim()
+      String(booking?.message || '').trim()
     ).slice(0, 140);
 
     const title = 'New PG Enquiry!';
@@ -408,7 +438,7 @@ const notifyOwnerOfBookingRequest = async ({ booking, pg, user }) => {
         moveInDate: moveInLabel,
         duration,
         ...(safeMessagePreview ? { messagePreview: safeMessagePreview } : {}),
-        status: booking.status,
+        status: booking?.status || 'Pending',
         title,
         body,
       },
@@ -423,11 +453,14 @@ const notifyOwnerOfBookingRequest = async ({ booking, pg, user }) => {
  * accepts or rejects their booking enquiry.
  */
 const notifyUserOfBookingDecision = async ({ booking, pg }) => {
-  const userId = (booking.user?._id || booking.user || '').toString();
+  const userId = normalizeId(booking?.user);
   if (!userId) return null;
 
-  const pgId = (pg?._id || booking.pg || '').toString();
-  const pgName = String(pg?.pgName || 'PG stay').trim();
+  const pgId = normalizeId(pg?._id || pg || booking?.pg);
+  const pgName =
+    redactSensitiveContactInfo(
+      String(pg?.pgName || booking?.pg?.pgName || '').trim()
+    ) || 'PG stay';
   const statusLower = String(booking.status || '').toLowerCase();
 
   const title = `Booking ${booking.status}`;
@@ -440,7 +473,7 @@ const notifyUserOfBookingDecision = async ({ booking, pg }) => {
     type: 'booking_status',
     data: {
       type: 'booking_status',
-      bookingId: booking._id.toString(),
+      bookingId: normalizeId(booking?._id),
       pgId,
       pgName,
       status: booking.status,
@@ -460,15 +493,16 @@ const notifyUserOfChatMessage = async ({
   recipientId,
   pg,
 }) => {
-  if (!recipientId || !conversation?._id) return null;
+  const conversationId = normalizeId(conversation?._id || conversation);
+  const targetUserId = normalizeId(recipientId);
+  if (!targetUserId || !conversationId) return null;
 
-  const targetUserId = recipientId.toString();
-  const senderId = (sender?._id || message?.sender || '').toString();
+  const senderId = normalizeId(sender || message?.sender);
   if (senderId && targetUserId === senderId) {
     return null;
   }
 
-  const messageId = (message?._id || '').toString();
+  const messageId = normalizeId(message?._id);
   const dedupeKey = messageId ? `${targetUserId}:${messageId}` : '';
   if (dedupeKey && inFlightChatMessageIds.has(dedupeKey)) {
     return null;
@@ -489,8 +523,29 @@ const notifyUserOfChatMessage = async ({
       }
     }
 
-    const senderName = String(sender?.name || 'Someone').trim();
-    const pgName = String(pg?.pgName || 'PG Listing').trim();
+    const pgId = normalizeId(pg || conversation?.pg);
+    let resolvedSenderName = redactSensitiveContactInfo(
+      String(sender?.name || message?.sender?.name || '').trim()
+    );
+    if (!resolvedSenderName && senderId) {
+      const senderDoc = await User.findById(senderId).select('name').lean();
+      resolvedSenderName = redactSensitiveContactInfo(
+        String(senderDoc?.name || '').trim()
+      );
+    }
+    const senderName = resolvedSenderName || 'Someone';
+
+    let resolvedPgName = redactSensitiveContactInfo(
+      String(pg?.pgName || conversation?.pg?.pgName || '').trim()
+    );
+    if (!resolvedPgName && pgId) {
+      const pgDoc = await PG.findById(pgId).select('pgName').lean();
+      resolvedPgName = redactSensitiveContactInfo(
+        String(pgDoc?.pgName || '').trim()
+      );
+    }
+    const pgName = resolvedPgName || 'PG Listing';
+
     const safePreview = redactSensitiveContactInfo(
       String(message?.text || '').trim()
     ).slice(0, 120);
@@ -506,8 +561,8 @@ const notifyUserOfChatMessage = async ({
       data: {
         type: 'chat_message',
         ...(messageId ? { messageId } : {}),
-        conversationId: conversation._id.toString(),
-        pgId: (pg?._id || conversation.pg || '').toString(),
+        conversationId,
+        pgId,
         pgName,
         senderId,
         senderName,

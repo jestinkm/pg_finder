@@ -4,7 +4,6 @@ const firebaseConfig = require('../config/firebase');
 const INVALID_TOKEN_CODES = new Set([
   'messaging/registration-token-not-registered',
   'messaging/invalid-registration-token',
-  'messaging/invalid-argument',
 ]);
 
 const stringifyData = (data = {}) => {
@@ -91,6 +90,13 @@ const sendMulticastToTokens = async (tokens, { title, body, data = {} }) => {
             clickAction: 'FLUTTER_NOTIFICATION_CLICK',
           },
         },
+        apns: {
+          payload: {
+            aps: {
+              sound: 'default',
+            },
+          },
+        },
       });
 
       sentCount += response.successCount;
@@ -116,10 +122,7 @@ const sendMulticastToTokens = async (tokens, { title, body, data = {} }) => {
   }
 
   if (invalidTokens.length > 0) {
-    await DeviceToken.updateMany(
-      { token: { $in: invalidTokens } },
-      { $set: { isActive: false } }
-    );
+    await DeviceToken.deleteMany({ token: { $in: invalidTokens } });
   }
 
   return {
@@ -145,7 +148,13 @@ const sendToToken = async (token, payload) => {
  */
 const sendToUsers = async (userIds, payload) => {
   const uniqueUserIds = [
-    ...new Set((Array.isArray(userIds) ? userIds : []).filter(Boolean)),
+    ...new Set(
+      (Array.isArray(userIds) ? userIds : [])
+        .map((id) => (id && id._id ? id._id : id))
+        .filter(Boolean)
+        .map((id) => String(id).trim())
+        .filter(Boolean)
+    ),
   ];
 
   if (uniqueUserIds.length === 0) {

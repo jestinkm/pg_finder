@@ -174,12 +174,18 @@ class _PgFinderAppState extends State<PgFinderApp> with WidgetsBindingObserver {
         userId: user.id,
         onOpenPg: (String pgId) =>
             _navigateFromNotification(AppRoutes.pgDetailsPath(pgId)),
-        onOpenOwnerBookings: (String? bookingId) =>
-            _navigateFromNotification(AppRoutes.ownerBookingsPath(bookingId)),
-        onOpenMyBookings: () => _navigateFromNotification(AppRoutes.myBookings),
-        onOpenChat: (String conversationId) => _navigateFromNotification(
-          AppRoutes.chatThreadPath(conversationId),
-        ),
+        onOpenOwnerBookings: (String? bookingId) {
+          _bookingProvider.loadOwnerBookings();
+          _navigateFromNotification(AppRoutes.ownerBookingsPath(bookingId));
+        },
+        onOpenMyBookings: () {
+          _bookingProvider.loadMyBookings();
+          _navigateFromNotification(AppRoutes.myBookings);
+        },
+        onOpenChat: (String conversationId) {
+          _chatProvider.loadConversations();
+          _navigateFromNotification(AppRoutes.chatThreadPath(conversationId));
+        },
         onOpenNotifications: () =>
             _navigateFromNotification(AppRoutes.notifications),
         shouldSuppressForegroundNotification: (Map<String, dynamic> data) {
@@ -189,6 +195,18 @@ class _PgFinderAppState extends State<PgFinderApp> with WidgetsBindingObserver {
               conversationId != null &&
               conversationId.isNotEmpty &&
               _chatProvider.activeConversationId == conversationId;
+        },
+        onForegroundNotification: (Map<String, dynamic> data) {
+          if (!mounted || !_authProvider.isAuthenticated) return;
+          final String? type = data['type']?.toString();
+          _notificationProvider.loadNotifications();
+          if (type == 'booking_request') {
+            _bookingProvider.loadOwnerBookings();
+          } else if (type == 'booking_status') {
+            _bookingProvider.loadMyBookings();
+          } else if (type == 'chat_message') {
+            _chatProvider.loadConversations();
+          }
         },
       );
       _bookingProvider.initForUser(user);
@@ -219,7 +237,12 @@ class _PgFinderAppState extends State<PgFinderApp> with WidgetsBindingObserver {
     }
 
     _notificationProvider.loadNotifications();
-    if (currentUri.toString() != route) {
+    if (currentUri.toString() == route) return;
+
+    final Uri targetUri = Uri.parse(route);
+    if (currentPath == targetUri.path) {
+      _appRouter.router.pushReplacement(route);
+    } else {
       _appRouter.router.push(route);
     }
   }
@@ -239,7 +262,12 @@ class _PgFinderAppState extends State<PgFinderApp> with WidgetsBindingObserver {
       final Uri postFrameUri =
           _appRouter.router.routerDelegate.currentConfiguration.uri;
       _notificationProvider.loadNotifications();
-      if (postFrameUri.toString() != pendingRoute) {
+      if (postFrameUri.toString() == pendingRoute) return;
+
+      final Uri targetUri = Uri.parse(pendingRoute);
+      if (postFrameUri.path == targetUri.path) {
+        _appRouter.router.pushReplacement(pendingRoute);
+      } else {
         _appRouter.router.push(pendingRoute);
       }
     });

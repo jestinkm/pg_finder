@@ -172,6 +172,7 @@ class NotificationService {
     required void Function(Map<String, dynamic> data) onNotificationTap,
     bool Function(Map<String, dynamic> data)? shouldSuppressForegroundNotification,
     void Function(DailyQuoteInfo quote)? onDailyQuoteReceived,
+    void Function(Map<String, dynamic> data)? onForegroundNotification,
   }) async {
     await _initLocalNotifications(onNotificationTap: onNotificationTap);
 
@@ -224,8 +225,10 @@ class NotificationService {
       }
       if (shouldSuppressForegroundNotification != null &&
           shouldSuppressForegroundNotification(msg.data)) {
+        onForegroundNotification?.call(msg.data);
         return;
       }
+      onForegroundNotification?.call(msg.data);
       _showForegroundLocalNotification(msg);
     });
 
